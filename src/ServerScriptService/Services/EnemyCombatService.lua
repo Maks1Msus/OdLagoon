@@ -8,6 +8,7 @@ local CombatStates = require(ReplicatedStorage.Shared.Constants.CombatStates)
 local CombatService = require(script.Parent.CombatService)
 local CombatStateService = require(script.Parent.CombatStateService)
 
+local Duelist = require(script.Parent.DuelistAI)
 local EnemyCombatService = {}
 local Entries = {}
 local initialized = false
@@ -78,7 +79,7 @@ local function SetLocomotion(entry, moving)
     for name, track in pairs(entry.Tracks) do
         if name == mode then track:Play(0.12) else track:Stop(0.12) end
     end
-    if moving and entry.Tracks.Walk then entry.Tracks.Walk:AdjustSpeed(entry.Config.WalkSpeed / 16) end
+    if moving and entry.Tracks.Walk then entry.Tracks.Walk:AdjustSpeed(entry.Humanoid.WalkSpeed / 16) end
 end
 
 local function Tick(entry)
@@ -96,6 +97,10 @@ local function Tick(entry)
         entry.BlockEndsAt = nil
         entry.NextDecisionAt = now + settings.ReactionTime
         if state == CombatStates.Blocking then CombatStateService:StopBlock(model); state = CombatStateService:GetState(model) end
+    end
+    if profileName == "Duelist" and state ~= CombatStates.Idle and state ~= CombatStates.Blocking then
+        Duelist.Busy(entry, profile, state)
+        state = CombatStateService:GetState(model)
     end
     if state == CombatStates.Stunned and profile.PerfectParry then
         if CombatStateService:TryComboParry(model) then
@@ -131,10 +136,24 @@ local function Tick(entry)
     end
     local target, distance = FindTarget(entry)
     if not target or profileName == "Passive" then
+        entry.DuelTarget = nil
         model:SetAttribute("AIState", "Idle")
         entry.FacingTarget = nil
         StopMove(entry)
         SetLocomotion(entry, false)
+        return
+    end
+    if profileName == "Duelist" then
+        local chase = Duelist.Decide(entry, profile, target, distance, InFront(entry, target.Position), now)
+        if chase then
+            MoveTo(entry, target.Position, target)
+        else
+            StopMove(entry)
+            entry.FacingTarget = target
+        end
+        SetLocomotion(entry, chase)
+        local current = CombatStateService:GetState(model)
+        model:SetAttribute("AIState", current == CombatStates.Idle and (chase and "Chase" or "Combat") or current)
         return
     end
     local _, weapon = CombatService:GetWeapon(model)
@@ -230,7 +249,9 @@ function EnemyCombatService:Init()
         end
         if state ~= CombatStates.Blocking then entry.BlockEndsAt = nil end
         if state == CombatStates.Idle then
-            entry.NextDecisionAt = math.max(entry.NextDecisionAt, os.clock() + entry.Config.ReactionTime)
+            local profile = Config.Profiles[entry.ProfileName]
+            local delay = profile and profile.ReactionTime or entry.Config.ReactionTime
+            entry.NextDecisionAt = math.max(entry.NextDecisionAt, os.clock() + delay)
         end
     end)
     local elapsed = 0
@@ -239,7 +260,16 @@ function EnemyCombatService:Init()
         local think = elapsed >= Config.TickInterval
         if think then elapsed = 0 end
         for _, entry in pairs(Entries) do
-            if think then Tick(entry) end
+            -- Short attack startups and the DashLight window need finer sampling than idle patrol.
+            if entry.ProfileName == "Duelist" and entry.DuelTarget then
+                entry.Elapsed = (entry.Elapsed or 0) + deltaTime
+                if entry.Elapsed >= 1 / 30 then
+                    entry.Elapsed = 0
+                    Tick(entry)
+                end
+            elseif think then
+                Tick(entry)
+            end
             -- Writing RootPart.CFrame cancels MoveTo. Only rotate manually while stationary.
             local target = entry.FacingTarget
             if Entries[entry.Model] == entry and not entry.Moving and target and target.Parent

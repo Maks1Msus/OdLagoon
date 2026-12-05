@@ -149,6 +149,17 @@ local function CreateTool(weaponId, weapon)
     return tool
 end
 
+function WeaponService:EquipNPC(character, weaponId)
+    local weapon = WeaponRegistry.Get(weaponId)
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not humanoid or not weapon or not weapon.Equippable then return false end
+    local tool = CreateTool(weaponId, weapon)
+    humanoid:EquipTool(tool)
+    if tool.Parent == character then return true end
+    tool:Destroy()
+    return false
+end
+
 -- Выдаёт оружие в рюкзак. Одно оружие каждого вида на игрока.
 -- Возвращает Tool либо nil, <причина>:
 -- "UnknownWeapon" | "NotEquippable" | "NoBackpack" | "AlreadyHave".

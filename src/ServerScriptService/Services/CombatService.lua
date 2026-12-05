@@ -632,7 +632,7 @@ local function RegisterAttack(character, owner, strength, weaponId, weapon, move
     Attacks[character] = {
         AttackId = attackId, Player = owner, Character = character, Strength = strength,
         WeaponId = weaponId, Weapon = weapon, Move = move,
-        TracksCombo = owner ~= nil and move ~= nil and not move.Standalone
+        TracksCombo = move ~= nil and not move.Standalone
             and ComboService:BeginSeries(character, weaponId, attackId, move.AlternativeStart and moveId or nil),
     }
 end
@@ -693,9 +693,7 @@ local function BeginMove(self, character, owner, strength, requestedMove)
 end
 
 -- Direct Dodging -> Attacking. CombatStateService owns the independent DashLight cooldown.
-function CombatService:BeginDashAttack(player, dashId)
-    if not DataService:GetProfile(player) then return false, "NoProfile" end
-    local character = player.Character
+local function ConvertDash(character, player, dashId)
     local allowed, weaponId = DashService:CanConvertToAttack(character, dashId)
     if not allowed then return false, weaponId end
     local weapon = WeaponRegistry.Get(weaponId)
@@ -706,9 +704,20 @@ function CombatService:BeginDashAttack(player, dashId)
         WeaponId = weaponId, MoveId = "DashLight", ComboIndex = move.Index, DashMomentum = momentum,
     }, dashId)
     if not started then return false, attackId end
-    RegisterAttack(character, player, nil, weaponId, weapon, "DashLight", move, attackId)
-    Log(player.Name, "attack", attackId, "DashLight", "converted from dash", dashId)
+    local strength = not player and character:GetAttribute("Strength") or nil
+    RegisterAttack(character, player, strength, weaponId, weapon, "DashLight", move, attackId)
+    Log(player and player.Name or character.Name, "attack", attackId, "DashLight", "converted from dash", dashId)
     return true, attackId
+end
+
+function CombatService:BeginDashAttack(player, dashId)
+    if not DataService:GetProfile(player) then return false, "NoProfile" end
+    return ConvertDash(player.Character, player, dashId)
+end
+
+function CombatService:BeginNPCDashAttack(character, dashId)
+    if Players:GetPlayerFromCharacter(character) then return false, "NotNPC" end
+    return ConvertDash(character, nil, dashId)
 end
 
 function CombatService:RequestDashAttack(player, requestId)
@@ -781,7 +790,7 @@ local function ContinueCombo(character, attackId)
     local humanoid = character:FindFirstChildOfClass("Humanoid")
     if not attack or attack.AttackId ~= attackId or not character.Parent
         or not humanoid or humanoid.Health <= 0
-        or not attack.Player or attack.Player.Character ~= character or not CanTrackCombo(attack)
+        or (attack.Player and attack.Player.Character ~= character) or not CanTrackCombo(attack)
     then
         return
     end
@@ -812,7 +821,7 @@ local function ContinueCombo(character, attackId)
     nextAttack.AttackId = nextAttackId
     nextAttack.Move = move
     Attacks[character] = nextAttack
-    Log(attack.Player.Name, "attack", nextAttackId, moveId, "continued", attackId)
+    Log(attack.Player and attack.Player.Name or character.Name, "attack", nextAttackId, moveId, "continued", attackId)
 end
 
 -- СОСТОЯНИЕ И БЛОК (СЕТЬ) -----------------------------------------------

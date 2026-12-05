@@ -3,7 +3,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local CombatConfig = require(ReplicatedStorage.Shared.Config.CombatConfig)
+local WeaponRegistry = require(ReplicatedStorage.Shared.Weapons.WeaponRegistry)
 local CombatAnimationConfig = require(ReplicatedStorage.Shared.Config.CombatAnimationConfig)
 local CombatStates = require(ReplicatedStorage.Shared.Constants.CombatStates)
 
@@ -38,7 +38,7 @@ end
 -- ТРЕКИ ------------------------------------------------------------------
 
 local function GetTrack(entry, slot)
-    local animationId = CombatAnimationConfig.GetAnimationId(slot, CombatConfig.UnarmedId)
+    local animationId = CombatAnimationConfig.GetAnimationId(slot, (WeaponRegistry.ResolveFromCharacter(entry.Model)))
 
     if not animationId then
         return nil
@@ -221,7 +221,7 @@ local function ApplyStunReaction(entry)
         entry.StunId = snapshot.Id
         entry.StunRevision = snapshot.Revision
         local slot = CombatAnimationConfig.GetStunSlot(
-            snapshot.Source, CombatConfig.UnarmedId, entry.LastHitSlot
+            snapshot.Source, (WeaponRegistry.ResolveFromCharacter(entry.Model)), entry.LastHitSlot
         )
         if (snapshot.Source == "Hit" or snapshot.Source == "HeavyHit") and slot then
             entry.LastHitSlot = slot
@@ -245,7 +245,12 @@ local function OnStateChanged(character, newState, oldState)
         return
     end
 
-    if newState == CombatStates.UsingAbility then
+    if newState == CombatStates.Dodging then
+        local dodge = CombatStateService:GetDodgeAnimationState(character)
+        local slot = dodge and CombatAnimationConfig.GetDodgeSlot(dodge.DirectionId,
+            (WeaponRegistry.ResolveFromCharacter(character)))
+        if slot then PlaySlot(entry, slot) else StopActive(entry) end
+    elseif newState == CombatStates.UsingAbility then
         local snapshot = CombatStateService:GetAbilityAnimation(character)
         if snapshot then
             PlaySlot(entry, snapshot.Slot)

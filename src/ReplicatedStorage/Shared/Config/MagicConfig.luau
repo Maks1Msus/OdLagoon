@@ -13,7 +13,7 @@ return {
         { Prefix = "", Power = 1, Wear = 1, Mana = 1, Size = 1, Speed = 1 },
         { Prefix = "El ", Power = 1.4, Wear = 1.65, Mana = 1.45, Size = 1.25, Speed = 1.1 },
     },
-    Gate = { Max = 100, Throughput = 20, Stability = 10, Recovery = 15, Delay = 0.85,
+    Gate = { Max = 100, Throughput = 20, Stability = 10, Recovery = 2, Delay = 0.85,
         LockDuration = 2.5, UnlockWear = 70, OverloadStun = 0.5, OverloadRecoveryScale = 0.6 },
     ManaRecovery = 1, ManaDelay = 5,
 }

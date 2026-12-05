@@ -89,7 +89,7 @@ CombatAnimationConfig.Weapons = {
         Light1 = "rbxassetid://82567611460490",
         Light2 = "rbxassetid://80589512439773",
         Light3 = "rbxassetid://88850007621218",
-        Heavy = "rbxassetid://88850007621218", -- temporary Heavy clip
+        Heavy = "rbxassetid://103785796181944", -- temporary Heavy clip
         UnarmedIdle = "rbxassetid://75878436802753",
     },
 

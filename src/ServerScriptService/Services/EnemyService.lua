@@ -8,6 +8,7 @@ local NPCCombatAnimationService = require(script.Parent.NPCCombatAnimationServic
 local EnemyCombatService = require(script.Parent.EnemyCombatService)
 
 local PostureService = require(script.Parent.PostureService)
+local WeaponService = require(script.Parent.WeaponService)
 local EnemyService = {}
 local initialized = false
 local slots = {}
@@ -52,7 +53,9 @@ local function SpawnSlot(slot)
     model:SetAttribute("CombatWeaponId", "Unarmed")
     model:SetAttribute("Respawn", slot.Config.Respawn ~= false)
     model:SetAttribute("AIState", "Idle")
-    humanoid.DisplayName = "Training Enemy"
+    local profile = Config.Profiles[model:GetAttribute("AIProfile")]
+    humanoid.DisplayName = profile.Weapon and "Duelist" or "Training Enemy"
+    model:SetAttribute("Strength", settings.Strength)
     humanoid.MaxHealth = settings.MaxHealth
     humanoid.Health = settings.MaxHealth
     humanoid.AutoRotate = false
@@ -101,9 +104,12 @@ local function SpawnSlot(slot)
         end
     end)
     CombatStateService:ResetCharacter(model)
-    CombatMovementService:SetBaseWalkSpeed(humanoid, settings.WalkSpeed)
+    CombatMovementService:SetBaseWalkSpeed(humanoid, profile.WalkSpeed or settings.WalkSpeed)
     PostureService:RegisterCharacter(model, { Max = settings.MaxPosture, RecoveryPerSecond = settings.PostureRecovery })
     model.Parent = folder
+    if profile.Weapon and WeaponService:EquipNPC(model, profile.Weapon) then
+        model:SetAttribute("CombatWeaponId", profile.Weapon)
+    end
     pcall(function() root:SetNetworkOwner(nil) end)
     game:GetService("CollectionService"):AddTag(model, "PostureNPC")
     NPCCombatAnimationService:Register(model)

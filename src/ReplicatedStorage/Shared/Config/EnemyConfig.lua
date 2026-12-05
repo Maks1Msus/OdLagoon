@@ -21,12 +21,17 @@ local EnemyConfig = {
         Blocking = { Chase = false, Attack = false, BlockChance = 1, ParryChance = 0 },
         Parry = { Chase = false, Attack = false, BlockChance = 0, ParryChance = 1 },
         Aggressive = { Chase = true, Attack = true, BlockChance = 0, ParryChance = 0 },
+        Duelist = {
+            Chase = true, Attack = true, Weapon = "Sword", WalkSpeed = 16,
+            ReactionTime = 0.09, DodgeChance = 0.43, ParryChance = 0.32, BlockChance = 0.18,
+            ComboParryChance = 0.35, SpellInterval = 3.2, HealInterval = 14,
+        },
         Mixed = { Chase = true, Attack = true }, -- chances from the enemy type
         PerfectParry = { Chase = false, Attack = false, PerfectParry = true }, -- debug only
     },
     Spawns = {
         {
-            Id = "TrainingEnemy1", EnemyType = "TrainingEnemy", AIProfile = "Mixed", Respawn = true,
+            Id = "TrainingEnemy1", EnemyType = "TrainingEnemy", AIProfile = game:GetService("RunService"):IsStudio() and "Duelist" or "Mixed", Respawn = true,
             -- Optional absolute ground position: Position = Vector3.new(x, y, z).
             SpawnOffset = Vector3.new(0, 0, -18), Yaw = 180,
         },
@@ -55,6 +60,10 @@ function EnemyConfig.Validate()
     end
     for name, profile in pairs(EnemyConfig.Profiles) do
         assert(type(profile.Chase) == "boolean" and type(profile.Attack) == "boolean", "Invalid enemy profile " .. name)
+        if name == "Duelist" then
+            assert(profile.DodgeChance >= 0 and profile.ComboParryChance >= 0 and profile.ComboParryChance <= 1
+                and profile.DodgeChance + profile.ParryChance + profile.BlockChance <= 1, "Invalid Duelist defense")
+        end
         local block = profile.BlockChance or 0
         local parry = profile.ParryChance or 0
         assert(finite(block) and finite(parry) and block >= 0 and parry >= 0 and block + parry <= 1,

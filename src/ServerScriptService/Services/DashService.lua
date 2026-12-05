@@ -10,6 +10,7 @@ local MovementConfig = require(ReplicatedStorage.Shared.Config.CombatStateConfig
 local MovementSettings = require(ReplicatedStorage.Shared.Config.MovementAnimationConfig).Settings
 local WeaponRegistry = require(ReplicatedStorage.Shared.Weapons.WeaponRegistry)
 
+local DashMotion = require(ReplicatedStorage.Shared.Combat.DashMotion)
 local DashService = {}
 local Active = {}
 local initialized = false
@@ -19,7 +20,12 @@ function DashService.IsValidDirection(id)
 end
 
 local function Finish(character, record)
-    if Active[character] == record then Active[character] = nil end
+    if Active[character] ~= record then return end
+    Active[character] = nil
+    if not record.Player and record.Root.Parent and not record.Root.Anchored then
+        local velocity = record.Root.AssemblyLinearVelocity
+        record.Root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
+    end
     -- Normal completion is handled locally, without changing network ownership.
 end
 
@@ -78,9 +84,8 @@ function DashService:Steer(player, directionId)
     return true
 end
 
-function DashService:PerformDodge(player, directionId, requestId)
+local function BeginDodge(character, player, directionId, requestId, travel)
     if not Directions.IsValidId(directionId) then return false, "InvalidDirection" end
-    local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if not character or not character.Parent or not humanoid or humanoid.Health <= 0
@@ -123,6 +128,11 @@ function DashService:PerformDodge(player, directionId, requestId)
         Finish(character, record)
         return false, started and "DodgeInterrupted" or id
     end
+    if travel then
+        record.Motion = table.clone(profile)
+        record.Motion.Distance = math.min(travel, profile.Distance)
+        record.Elapsed = 0
+    end
     record.Id = id
     record.Started = true
     record.EndsAt = os.clock() + profile.Duration
@@ -130,10 +140,35 @@ function DashService:PerformDodge(player, directionId, requestId)
     return true, id
 end
 
+function DashService:PerformDodge(player, directionId, requestId)
+    return BeginDodge(player.Character, player, directionId, requestId)
+end
+
+function DashService:PerformNPCDodge(character, directionId, travel)
+    if Players:GetPlayerFromCharacter(character) then return false, "NotNPC" end
+    return BeginDodge(character, nil, directionId, nil, travel)
+end
+
+-- NPCs have no predicting client. Use the same speed curve and state windows,
+-- but shorten the displacement to stay in the arena and stop before obstacles.
+local function StepNPC(character, record, dt)
+    local root = record.Root
+    local speed = DashMotion.SpeedForStep(record.Motion, Config.SpeedProfile, record.Elapsed, dt)
+    record.Elapsed += dt
+    local direction = record.Direction
+    local step = direction * (speed * dt + Config.CollisionPadding)
+    if workspace:Blockcast(root.CFrame, root.Size * 0.8, step, record.Raycast)
+        or not workspace:Raycast(root.Position + step, -Vector3.yAxis * 7, record.Raycast) then
+        Stop(character, record)
+        return
+    end
+    root.AssemblyLinearVelocity = direction * speed + Vector3.yAxis * root.AssemblyLinearVelocity.Y
+end
+
 function DashService:CanConvertToAttack(character, dashId)
     local record = Active[character]
     if not record or record.Id ~= dashId or record.DirectionId ~= "Forward"
-        or record.Consumed or record.Player.Character ~= character then
+        or record.Consumed or (record.Player and record.Player.Character ~= character) then
         return false, "NoForwardDash"
     end
     if WeaponRegistry.ResolveFromCharacter(character) ~= record.WeaponId then
@@ -218,6 +253,8 @@ function DashService:Init()
                 or humanoid.Health <= 0 or os.clock() >= record.EndsAt
                 or CombatStateService:GetDodgeId(character) ~= record.Id then
                 Stop(character, record)
+            elseif record.Motion then
+                StepNPC(character, record, deltaTime)
             else
                 local delta = root.Position - record.LastPosition
                 local horizontal = Vector3.new(delta.X, 0, delta.Z)
