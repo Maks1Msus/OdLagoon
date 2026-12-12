@@ -69,6 +69,7 @@ local function defend(entry, profile, target, distance, now)
         and not (castState and castState.AbilityId:find("Self")) then return false end
     local time = workspace:GetServerTimeNow()
     local remaining = (action.PhaseEndsAt or action.StartedAt + action.Duration) - time
+    if remaining <= 0 then return false end
     if time - action.StartedAt < profile.ReactionTime or remaining > 0.14 then return true end
     if entry.RespondedAt == action.StartedAt then return false end
     entry.RespondedAt = action.StartedAt
@@ -93,7 +94,10 @@ function Duelist.Busy(entry, profile, state)
     local model, target = entry.Model, entry.DuelTarget
     if state == States.Stunned then
         if entry.TryParry == nil then entry.TryParry = random:NextNumber() < profile.ComboParryChance end
-        if entry.TryParry and State:TryComboParry(model) then
+        local source = target and target.Parent and State:GetAttackAnimationState(target.Parent)
+        if entry.TryParry and source and source.Phase == "Startup"
+            and workspace:GetServerTimeNow() - source.StartedAt >= profile.ReactionTime
+            and State:TryComboParry(model) then
             entry.BlockEndsAt = os.clock() + entry.Config.ParryDuration
         end
         return

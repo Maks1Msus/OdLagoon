@@ -23,15 +23,17 @@ local EnemyConfig = {
         Aggressive = { Chase = true, Attack = true, BlockChance = 0, ParryChance = 0 },
         Duelist = {
             Chase = true, Attack = true, Weapon = "Sword", WalkSpeed = 16,
-            ReactionTime = 0.09, DodgeChance = 0.43, ParryChance = 0.32, BlockChance = 0.18,
-            ComboParryChance = 0.35, SpellInterval = 3.2, HealInterval = 14,
+            ReactionTime = 0.15, DodgeChance = 0.28, ParryChance = 0.18, BlockChance = 0.16,
+            Startup = { Light1 = 0.42, Light2 = 0.42, Light3 = 0.50, Heavy = 0.60, DashLight = 0.32 },
+            FinisherParryWindow = 0.46, ParriedStun = 1.05,
+            ComboParryChance = 0.15, SpellInterval = 3.2, HealInterval = 14,
         },
         Mixed = { Chase = true, Attack = true }, -- chances from the enemy type
         PerfectParry = { Chase = false, Attack = false, PerfectParry = true }, -- debug only
     },
     Spawns = {
         {
-            Id = "TrainingEnemy1", EnemyType = "TrainingEnemy", AIProfile = game:GetService("RunService"):IsStudio() and "Duelist" or "Mixed", Respawn = true,
+            Id = "TrainingEnemy1", EnemyType = "TrainingEnemy", AIProfile = "Duelist" , Respawn = true,
             -- Optional absolute ground position: Position = Vector3.new(x, y, z).
             SpawnOffset = Vector3.new(0, 0, -18), Yaw = 180,
         },

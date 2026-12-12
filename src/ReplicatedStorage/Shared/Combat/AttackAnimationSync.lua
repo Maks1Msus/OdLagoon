@@ -167,7 +167,7 @@ local function Apply(session, deltaTime)
     if not session.Applied then
         -- Align a newly started/restored track once. Late metadata loads catch up
         -- through speed correction, avoiding a mid-swing seek.
-        if now - session.CreatedAt <= INITIAL_SEEK_WINDOW then
+        if not session.Predicted and now - session.CreatedAt <= INITIAL_SEEK_WINDOW then
             track.TimePosition = math.clamp(position, 0, math.max(0, track.Length - 0.0001))
         end
         session.Applied = true
@@ -196,7 +196,7 @@ function AttackAnimationSync.Stop(track)
     end
 end
 
-function AttackAnimationSync.Update(track, phase)
+function AttackAnimationSync.Update(track, phase, predicted)
     if type(phase) ~= "table" or not IsFinite(phase.AttackId)
         or not PhaseOrder[phase.Phase] or not IsFinite(phase.StartedAt)
         or not IsFinite(phase.Duration) or phase.Duration < 0
@@ -222,6 +222,7 @@ function AttackAnimationSync.Update(track, phase)
     if not session then
         session = {
             Track = track,
+            Predicted = predicted == true,
             CreatedAt = workspace:GetServerTimeNow(),
         }
         Sessions[track] = session

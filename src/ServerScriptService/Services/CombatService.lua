@@ -5,6 +5,7 @@ local CombatStateConfig = require(
     ReplicatedStorage.Shared.Config.CombatStateConfig
 )
 
+local Duelist = require(ReplicatedStorage.Shared.Config.EnemyConfig).Profiles.Duelist
 local CombatConfig = require(
     ReplicatedStorage.Shared.Config.CombatConfig
 )
@@ -270,7 +271,13 @@ local function ApplyParry(character, player, target, attackId, weaponId, moveId,
         WeaponId = weaponId, MoveId = moveId,
     })
     if not pressure.Broke then
-        CombatStateService:ApplyStun(character, CombatStateConfig.Stun.ParryDuration, "Parry")
+        local duration = CombatStateConfig.Stun.ParryDuration
+        if not player and character:GetAttribute("AIProfile") == "Duelist" then
+            duration = Duelist.ParriedStun
+            local defender = Players:GetPlayerFromCharacter(target)
+            if defender then NextAttackAt[defender] = nil end
+        end
+        CombatStateService:ApplyStun(character, duration, "Parry")
     end
 
     if player and not pressure.Broke then
@@ -600,13 +607,13 @@ end
 -- owner    - Player либо nil (NPC);
 -- strength - сила атакующего, нужна только NPC (у игрока берётся из профиля).
 -- Возвращает true, <AttackId> либо false, <причина>.
-local function GetMoveTiming(weapon, move)
+local function GetMoveTiming(weapon, move, character, moveId)
     if not move then
         return weapon.AttackTiming
     end
 
     return {
-        Startup = move.Startup,
+        Startup = (character:GetAttribute("AIProfile") == "Duelist" and Duelist.Startup[moveId]) or move.Startup,
         Active = move.Active,
         Recovery = move.RecoveryOnMiss,
         RecoveryOnHit = move.RecoveryOnHit,
@@ -671,7 +678,7 @@ local function BeginMove(self, character, owner, strength, requestedMove)
         return false, "Cooldown"
     end
 
-    local started, attackId = CombatStateService:StartAttack(character, GetMoveTiming(weapon, move), {
+    local started, attackId = CombatStateService:StartAttack(character, GetMoveTiming(weapon, move, character, moveId), {
         WeaponId = weaponId, MoveId = moveId,
         ComboIndex = move and move.Index,
         SuperArmor = move and move.SuperArmor,
@@ -700,7 +707,7 @@ local function ConvertDash(character, player, dashId)
     local move = WeaponComboConfig.GetMove(weaponId, "DashLight")
     if not weapon or not move then return false, "NoDashLight" end
     local momentum = DashService:GetMomentum(character, dashId, move.Startup)
-    local started, attackId = CombatStateService:StartDashAttack(character, GetMoveTiming(weapon, move), {
+    local started, attackId = CombatStateService:StartDashAttack(character, GetMoveTiming(weapon, move, character, "DashLight"), {
         WeaponId = weaponId, MoveId = "DashLight", ComboIndex = move.Index, DashMomentum = momentum,
     }, dashId)
     if not started then return false, attackId end
@@ -803,7 +810,7 @@ local function ContinueCombo(character, attackId)
 
     local started, nextAttackId = CombatStateService:StartComboAttack(
         character,
-        GetMoveTiming(attack.Weapon, move),
+        GetMoveTiming(attack.Weapon, move, character, moveId),
         { WeaponId = attack.WeaponId, MoveId = moveId, ComboIndex = move.Index },
         attackId
     )
@@ -814,7 +821,8 @@ local function ContinueCombo(character, attackId)
     ComboService:Advance(character, nextAttackId, attackId, now)
     if attack.Move and attack.Move.ParryInterrupt then
         CombatStateService:OpenComboParryWindow(
-            character, nextAttackId, attackId, attack.Move.InterruptWindow
+            character, nextAttackId, attackId,
+            character:GetAttribute("AIProfile") == "Duelist" and Duelist.FinisherParryWindow or attack.Move.InterruptWindow
         )
     end
     local nextAttack = table.clone(attack)
@@ -1008,7 +1016,11 @@ function CombatService:Init()
             return select("#", ...) == 0 and (action == "Attack" or action == "Heavy")
         end,
     }, function(player, action)
-        if action == "Heavy" then self:PerformHeavy(player) else self:PerformAttack(player) end
+        local accepted
+        if action == "Heavy" then accepted = self:PerformHeavy(player) else accepted = self:PerformAttack(player) end
+        if not accepted and player.Character then
+            SendState(player, { State = CombatStateService:GetState(player.Character), Sync = true, RejectedMove = action })
+        end
     end)
 
     print("[CombatService] Initialized")

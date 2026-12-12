@@ -124,13 +124,90 @@ local function BindAnimatedHandle(tool, handle, handleConfig)
     tool.Destroying:Connect(ClearGrip)
 end
 
+-- Accept a single MeshPart or a hierarchy. Keep imported world offsets out of the grip.
+function WeaponService:MountSword(parent, frame, handle)
+    local folder = game:GetService("ServerStorage"):FindFirstChild("Weapons")
+    local template = folder and folder:FindFirstChild("LagoonSword")
+    local clone = template and template:Clone()
+    if not clone then
+        warn("[WeaponService] Missing or non-archivable ServerStorage.Weapons.LagoonSword")
+        return false
+    end
+
+    local visual = Instance.new("Model")
+    visual.Name = "LagoonSword"
+    clone.Name = "Geometry"
+    clone.Parent = visual
+    local parts = {}
+    local visible = false
+    for _, part in ipairs(visual:GetDescendants()) do
+        if part:IsA("BasePart") then
+            table.insert(parts, part)
+            if part.Transparency < 1 then visible = true end
+        elseif part:IsA("JointInstance") or part:IsA("WeldConstraint") or part:IsA("BaseScript") then
+            part:Destroy()
+        end
+    end
+    if not visible then
+        visual:Destroy()
+        warn("[WeaponService] LagoonSword contains no visible BasePart")
+        return false
+    end
+
+    -- Optional SwordGrip attachment defines the exact hand position and orientation.
+    -- Otherwise center the bounding box and map the longest axis onto the trail.
+    local grip = visual:FindFirstChild("SwordGrip", true)
+    local box, size = visual:GetBoundingBox()
+    local length = math.max(size.X, size.Y, size.Z)
+    local swordLength = 6.5
+
+    visual:ScaleTo(swordLength / length)
+    box, size = visual:GetBoundingBox()
+    local transform
+    if grip and grip:IsA("Attachment") and grip.Parent:IsA("BasePart") then
+        transform = frame * CFrame.new(0, 0, 1.356) * grip.WorldCFrame:Inverse()
+    else
+        local rotation = CFrame.identity
+        if size.Y > math.max(size.X, size.Z) then
+            rotation = CFrame.Angles(-math.pi / 2, 0, 0)
+        elseif size.X > size.Z then
+            rotation = CFrame.Angles(0, math.pi / 2, 0)
+        end
+        transform = frame * rotation * box:Inverse()
+    end
+    local rotation = CFrame.Angles(
+    math.rad(0),  -- X
+    math.rad(0),  -- Y
+    math.rad(90)  -- Z
+)
+
+transform = frame * rotation * frame:Inverse() * transform
+    for _, part in ipairs(parts) do
+        part.CFrame = transform * part.CFrame
+        part.Anchored = handle == nil
+        part.Massless = true
+        part.CanCollide = false
+        part.CanQuery = false
+        part.CanTouch = false
+        if handle then
+            local weld = Instance.new("Weld")
+            weld.C0 = handle.CFrame:ToObjectSpace(part.CFrame)
+            weld.Part0 = handle
+            weld.Part1 = part
+            weld.Parent = part
+        end
+    end
+    visual.Parent = parent
+    return true
+end
+
 local function CreateTool(weaponId, weapon)
     local tool = Instance.new("Tool")
     tool.Name = weapon.DisplayName or weaponId
     tool.CanBeDropped = false
     tool:SetAttribute(CombatConfig.WeaponAttribute, weaponId)
 
-    -- Временная модель: рукоять по размерам из конфига, до появления настоящих моделей
+    -- Keep the original animation pivot and trail endpoints.
     local handleConfig = weapon.Handle
 
     local handle = Instance.new("Part")
@@ -141,6 +218,10 @@ local function CreateTool(weaponId, weapon)
     handle.Massless = true
     handle.CanCollide = false
     handle.Parent = tool
+    if weaponId == "Sword" and WeaponService:MountSword(tool, handle.CFrame, handle) then
+        handle.Transparency = 1
+        handle.CastShadow = false
+    end
 
     if handleConfig.Animated then
         BindAnimatedHandle(tool, handle, handleConfig)

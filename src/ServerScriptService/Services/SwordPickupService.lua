@@ -78,13 +78,8 @@ function SwordPickupService:Init()
     model.Name = Config.StandName
     local base = CreatePart(model, "Pedestal", Vector3.new(3, 0.5, 3),
         CFrame.new(position + Vector3.new(0, 0.25, 0)), Color3.fromRGB(82, 76, 66), Enum.Material.Slate, true)
-    local center = CFrame.new(position)
-    CreatePart(model, "DisplayBlade", Vector3.new(0.3, 2.8, 0.14), center * CFrame.new(0, 3, 0),
-        Color3.fromRGB(190, 195, 205), Enum.Material.Metal)
-    CreatePart(model, "DisplayGuard", Vector3.new(1.2, 0.15, 0.3), center * CFrame.new(0, 1.6, 0),
-        Color3.fromRGB(145, 125, 80), Enum.Material.Metal)
-    CreatePart(model, "DisplayGrip", Vector3.new(0.25, 0.85, 0.25), center * CFrame.new(0, 1.1, 0),
-        Color3.fromRGB(70, 47, 33), Enum.Material.Wood)
+    local display = CFrame.new(position + Vector3.new(0, 2.66, 0)) * CFrame.Angles(math.pi / 2, 0, 0)
+    WeaponService:MountSword(model, display)
     attachment = Instance.new("Attachment")
     attachment.Name = "PickupPoint"
     attachment.Position = Vector3.new(0, 1.8, 0)

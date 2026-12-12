@@ -19,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local Preview = require(script.Parent:WaitForChild("CombatPreview"))
 local DodgeDirections = require(ReplicatedStorage:WaitForChild("Shared")
     :WaitForChild("Combat"):WaitForChild("DodgeDirections"))
 local DashMovement = require(script.Parent:WaitForChild("DashMovementController"))
@@ -45,7 +46,7 @@ local BLOCK_RETRY_INTERVAL = 0.1
 -- В этих состояниях атаку отправлять бессмысленно: сервер её отклонит
 local CANNOT_ATTACK_STATES = {
     [CombatStates.UsingAbility] = true,
-    [CombatStates.Blocking] = true,
+    -- BlockEnd may still be in flight. blockHeld already guards the input.
     [CombatStates.Stunned] = true,
     [CombatStates.Ragdolled] = true,
     [CombatStates.Dead] = true,
@@ -93,6 +94,9 @@ local function tryAttack()
         local requestId = DashMovement.GetAttackRequestId()
         if requestId then CombatStateRequest:FireServer("DashAttack", requestId) end
         return
+    end
+    if combatState == CombatStates.Idle or combatState == CombatStates.Blocking then
+        Preview:Fire("Light1")
     end
     CombatRequest:FireServer("Attack")
 end
@@ -156,6 +160,7 @@ local function releaseBlock()
     end
 
     blockHeld = false
+    Preview:Fire("BlockEnd")
 
     -- Всегда сообщаем серверу: лишний BlockEnd он игнорирует
     CombatStateRequest:FireServer("BlockEnd")
@@ -171,14 +176,16 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
         tryAttack()
     elseif input.KeyCode == Enum.KeyCode.R or input.UserInputType == Enum.UserInputType.MouseButton3 then
         local humanoid = getHumanoid()
-        if humanoid and humanoid.Health > 0 and not blockHeld and combatState == CombatStates.Idle
+        if humanoid and humanoid.Health > 0 and not blockHeld and (combatState == CombatStates.Idle or combatState == CombatStates.Blocking)
             and not DashMovement.IsMoving() then
+            Preview:Fire("Heavy")
             CombatRequest:FireServer("Heavy")
         end
     elseif input.KeyCode == Enum.KeyCode.Q then
         tryDodge()
     elseif isBlockInput(input) then
         blockHeld = true
+        if combatState == CombatStates.Idle then Preview:Fire("BlockStart") end
         nextBlockRequestAt = 0
         -- Fresh presses may use a server-granted combo-parry window during hitstun.
         CombatStateRequest:FireServer("ComboParry")

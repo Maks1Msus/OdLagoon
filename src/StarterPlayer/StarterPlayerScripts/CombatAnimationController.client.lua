@@ -68,6 +68,7 @@ local characterConnections = {}
 -- Состояние от сервера, пришедшее раньше, чем загрузился Animator
 local pendingPayload = nil
 local animatedAttackId = nil
+local preview
 local animatedDodgeId = nil
 local animatedStunId = nil
 local animatedStunRevision = nil
@@ -192,6 +193,7 @@ local function resetTracks()
     tracks = {}
     animations = {}
     animator = nil
+    preview = nil
     characterHumanoid = nil
     pendingPayload = nil
     lastHitSlot = nil
@@ -480,12 +482,48 @@ end
 -- СОСТОЯНИЕ ОТ СЕРВЕРА ---------------------------------------------------
 
 -- restoring = true: это снимок состояния (Sync или отложенное сообщение), а не переход.
+-- Show input immediately, then adopt the same track on acknowledgement.
+-- Do not predict buffered combo steps, damage, or a successful parry.
+local Preview = require(script.Parent:WaitForChild("CombatPreview"))
+Preview.Event:Connect(function(slot)
+    if not animator or not characterHumanoid or characterHumanoid.Health <= 0 then return end
+    if slot == "BlockEnd" then
+        if preview and preview.Slot == SLOT_BLOCK_START then
+            preview = nil
+            if BLOCK_SLOTS[activeSlot] then stopActive(0.05) end
+        end
+        return
+    end
+    if preview or (currentState ~= CombatStates.Idle and currentState ~= CombatStates.Blocking) then return end
+    local weapon = getWeaponId()
+    unarmedIdleToken += 1
+    unarmedIdleExpiresAt = 0
+    if slot == SLOT_BLOCK_START then
+        if not playSlot(slot, weapon, nil, function() startBlockLoop(weapon) end) then return end
+    elseif not playSlot(slot, weapon) then return end
+    local pending = { Slot = slot, Weapon = weapon, Track = activeTrack }
+    preview = pending
+    task.delay(0.65, function()
+        if preview ~= pending then return end
+        preview = nil
+        if activeTrack == pending.Track then stopActive(0.05) end
+    end)
+end)
+
 local animatedCastId
 local function applyState(payload, restoring)
     local state = payload.State
     local elapsed = type(payload.Elapsed) == "number" and math.max(payload.Elapsed, 0) or 0
     local weaponId = payload.AttackAnimation and payload.AttackAnimation.WeaponId or getWeaponId()
 
+    local pending = preview
+    -- BlockEnd can arrive between the local counter and its attack acknowledgement.
+    if pending and pending.Slot ~= SLOT_BLOCK_START and not payload.RejectedMove
+        and (state == CombatStates.Blocking
+            or (state == CombatStates.Idle and payload.OldState == CombatStates.Blocking)) then return end
+    preview = nil
+    local adopt = pending and pending.Slot == payload.MoveId and pending.Weapon == weaponId
+        and pending.Track == activeTrack and activeTrack and activeTrack.IsPlaying
     if activeTrack and (
         (CombatAnimationConfig.IsAttackSlot(activeSlot) and state ~= CombatStates.Attacking and not payload.AbilityAnimation)
         or (CombatAnimationConfig.IsStunSlot(activeSlot) and state ~= CombatStates.Stunned)
@@ -516,7 +554,7 @@ local function applyState(payload, restoring)
             unarmedIdleExpiresAt = 0
             local moveId = payload.MoveId
             local startAt = restoring and elapsed or nil
-            if not (moveId ~= SLOT_ATTACK and CombatAnimationConfig.IsAttackSlot(moveId)
+            if not adopt and not (moveId ~= SLOT_ATTACK and CombatAnimationConfig.IsAttackSlot(moveId)
                 and playSlot(moveId, weaponId, startAt))
             then
                 playSlot(SLOT_ATTACK, weaponId, startAt)
@@ -527,7 +565,7 @@ local function applyState(payload, restoring)
             end
         end
         if activeTrack and CombatAnimationConfig.IsAttackSlot(activeSlot) then
-            AttackAnimationSync.Update(activeTrack, payload.AttackAnimation)
+            AttackAnimationSync.Update(activeTrack, payload.AttackAnimation, adopt)
         end
     elseif state == CombatStates.Blocking then
         enterBlock(weaponId, restoring and elapsed or 0)
@@ -576,6 +614,7 @@ local function onStateChanged(payload)
         return
     end
 
+    if payload.Character and payload.Character ~= player.Character then return end
     currentState = payload.State
 
     -- Animator ещё не готов (персонаж только появился): запоминаем и применим позже
