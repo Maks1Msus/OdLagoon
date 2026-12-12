@@ -5,7 +5,7 @@
 --
 -- ЛКМ: атака или одно нажатие в буфер во время текущего удара.
 -- Each attack request requires a separate LMB press.
--- ПКМ или F (удерживать): блок. Пока блок удерживается, атаки не отправляются.
+-- Блок по умолчанию на F. Пока блок удерживается, атаки не отправляются.
 -- Работает и без оружия, и с экипированным Tool, у которого есть атрибут CombatWeaponId.
 --
 -- Боевое состояние (combatState) клиент НЕ определяет: оно приходит от сервера
@@ -19,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local Controls = require(script.Parent:WaitForChild("InputManager"))
 local Preview = require(script.Parent:WaitForChild("CombatPreview"))
 local DodgeDirections = require(ReplicatedStorage:WaitForChild("Shared")
     :WaitForChild("Combat"):WaitForChild("DodgeDirections"))
@@ -102,12 +103,30 @@ local function tryAttack()
 end
 
 -- Movement direction is quantized locally; the server resolves and limits world motion.
-local function getDashDirectionId(steering)
+-- MoveDirection is updated on the movement frame, which can be later than a
+-- same-frame D + Q press. Track keyboard events in order, including quick taps.
+local movementKeys = {
+    [Enum.KeyCode.W] = Vector3.new(0,0,-1), [Enum.KeyCode.S] = Vector3.new(0,0,1),
+    [Enum.KeyCode.A] = Vector3.new(-1,0,0), [Enum.KeyCode.D] = Vector3.new(1,0,0),
+}
+local held = {}
+local function getDashDirectionId()
     local humanoid = getHumanoid()
     local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
     if not humanoid or humanoid.Health <= 0 or not root then return nil end
-    if steering and humanoid.MoveDirection.Magnitude < 0.05 then return nil end
-    return DodgeDirections.FromLocalVector(root.CFrame:VectorToObjectSpace(humanoid.MoveDirection))
+    local move = humanoid.MoveDirection
+    local camera = workspace.CurrentCamera
+    if camera then
+        local input = Vector3.zero
+        for key, vector in movementKeys do
+            if held[key] or UserInputService:IsKeyDown(key) then input += vector end
+        end
+        if input.Magnitude > 0 then
+            local id = DodgeDirections.FromLocalVector(input)
+            move = DodgeDirections.FromFacing(camera.CFrame.LookVector, id) or move
+        end
+    end
+    return DodgeDirections.FromLocalVector(root.CFrame:VectorToObjectSpace(move))
 end
 
 local function tryDodge()
@@ -126,7 +145,7 @@ end
 -- БЛОК ------------------------------------------------------------------
 
 local function isBlockInput(input)
-    return input.KeyCode == Enum.KeyCode.F
+    return Controls.Matches(input, "Block")
 end
 
 -- Просит сервер начать блок. Сервер может отказать (идёт атака, оглушение и т.д.),
@@ -168,20 +187,23 @@ end
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     -- gameProcessed: клик по кнопке интерфейса или ввод в чат не должны считаться боем
-    if gameProcessed or player:GetAttribute("OudLagoonMenuOpen") then
+    if gameProcessed or Controls.Locked() then
         return
     end
 
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+    if movementKeys[input.KeyCode] then held[input.KeyCode] = true end
+    if Controls.Matches(input, "Weapon") then
+        Events.InteractionRequest:FireServer("ToggleSword")
+    elseif Controls.Matches(input, "Light") then
         tryAttack()
-    elseif input.KeyCode == Enum.KeyCode.R or input.UserInputType == Enum.UserInputType.MouseButton3 then
+    elseif Controls.Matches(input, "Heavy") then
         local humanoid = getHumanoid()
         if humanoid and humanoid.Health > 0 and not blockHeld and (combatState == CombatStates.Idle or combatState == CombatStates.Blocking)
             and not DashMovement.IsMoving() then
             Preview:Fire("Heavy")
             CombatRequest:FireServer("Heavy")
         end
-    elseif input.KeyCode == Enum.KeyCode.Q then
+    elseif Controls.Matches(input, "Dash") then
         tryDodge()
     elseif isBlockInput(input) then
         blockHeld = true
@@ -194,7 +216,12 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end)
 
 -- Отпускание обрабатывается без проверки gameProcessed: блок не должен "залипнуть"
+Controls.Changed.Event:Connect(function()
+    if blockHeld then releaseBlock() end
+end)
+player:GetAttributeChangedSignal("ControlSettings"):Connect(releaseBlock)
 UserInputService.InputEnded:Connect(function(input)
+    held[input.KeyCode] = nil
     if isBlockInput(input) then
         releaseBlock()
     end
@@ -202,6 +229,7 @@ end)
 
 -- Окно потеряло фокус: отпускание кнопки мы не увидим, поэтому сбрасываем всё сами
 UserInputService.WindowFocusReleased:Connect(function()
+    table.clear(held)
     releaseBlock()
 end)
 

@@ -47,6 +47,8 @@ local LastWPress = 0
 local LastFallVelocity = 0
 
 local BaseWalkSpeed = 16
+local sprintBlend = 1
+local travelDirection = Vector3.zero
 local ExpectedWalkSpeed: number? = nil
 local SavedJumpEnabled: boolean? = nil
 
@@ -318,6 +320,7 @@ local function GetDirectionalBlend(direction: Vector3)
 	local index = math.floor(angle / sector)
 
 	local alpha = (angle - index * sector) / sector
+    alpha = alpha * alpha * (3 - 2 * alpha)
 
 	local directions = Config.Directions
 
@@ -353,7 +356,10 @@ local function ApplyDirectionalBlend(
 
 	local targetTracks = {}
 
-	if firstTrack and secondTrack then
+	if firstTrack and secondTrack and firstTrack.Animation.AnimationId == secondTrack.Animation.AnimationId then
+        secondTrack = nil
+    end
+    if firstTrack and secondTrack then
 		targetTracks[firstSlot] = {
 			track = firstTrack,
 			weight = 1 - alpha,
@@ -597,7 +603,7 @@ end
 -- MOVEMENT SPEED
 --------------------------------------------------
 
-local function UpdateMovementSpeed()
+local function UpdateMovementSpeed(dt: number?)
     if not Humanoid then
         return
     end
@@ -621,7 +627,13 @@ local function UpdateMovementSpeed()
     Humanoid:SetAttribute(DashConfig.SprintIntentAttribute, IsSprinting)
     Humanoid:SetAttribute(DashConfig.LocomotionSpeedAttribute,
         BaseWalkSpeed * (IsSprinting and Settings.SprintSpeedMultiplier or 1))
-    local targetSpeed = BaseWalkSpeed * combatMultiplier * sprintMultiplier
+    -- Restrictions always win immediately. Only the free locomotion ramp is eased.
+    if combatMultiplier < 1 or not IsMoving then
+        sprintBlend = 1
+    else
+        sprintBlend += (sprintMultiplier - sprintBlend) * (1 - math.exp(-12 * (dt or 0)))
+    end
+    local targetSpeed = BaseWalkSpeed * combatMultiplier * sprintBlend
     if math.abs(Humanoid.WalkSpeed - targetSpeed) > 0.05 then
         Humanoid.WalkSpeed = targetSpeed
     end
@@ -759,6 +771,20 @@ end
 -- CHARACTER UPDATE
 --------------------------------------------------
 
+local function SyncStride()
+    if not RootPart or not Humanoid then return end
+    local v = RootPart.AssemblyLinearVelocity
+    local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+    local phase = GetActiveLocomotionPhase()
+    for slot, track in pairs(ActiveLocomotionTracks) do
+        if track.IsPlaying and track.Length > 0 then
+            local error = (phase - track.TimePosition / track.Length + 0.5) % 1 - 0.5
+            local stride = if slot:sub(1,6) == "Sprint" then 32 else 16
+            track:AdjustSpeed(math.clamp(speed / stride + error * 1.8, 0.32, 1.55))
+        end
+    end
+end
+
 local function UpdateCharacter(deltaTime: number)
 	if not Character
 		or not Humanoid
@@ -808,7 +834,8 @@ local function UpdateCharacter(deltaTime: number)
 		)
 	end
 
-	if not moving then
+    if not moving then
+        travelDirection = Vector3.zero
 		if IsMoving then
 			HandleMovementStop()
 		end
@@ -839,17 +866,22 @@ local function UpdateCharacter(deltaTime: number)
 
 	CurrentMode = IsSprinting and "Sprint" or "Walk"
 
-	UpdateMovementSpeed()
-
-	UpdateCharacterRotation(
-		moveDirection,
+    UpdateMovementSpeed(deltaTime)
+    if travelDirection:Dot(moveDirection) < 0 or travelDirection.Magnitude < 0.01 then
+        travelDirection = moveDirection
+        StopAllLocomotion(0.055)
+    end
+    travelDirection = travelDirection:Lerp(moveDirection, 1 - math.exp(-(IsSprinting and 14 or 26) * deltaTime))
+    UpdateCharacterRotation(
+        travelDirection,
 		deltaTime
 	)
 
 	UpdateLocomotion(
-		CurrentMode,
-		moveDirection
-	)
+        CurrentMode,
+        travelDirection
+    )
+    SyncStride()
 
 	if IsInAir and Humanoid:GetState()
 		== Enum.HumanoidStateType.Freefall then
@@ -897,6 +929,7 @@ local function ResetCharacterState()
 	LastFallVelocity = 0
 
 	ExpectedWalkSpeed = nil
+    sprintBlend, travelDirection = 1, Vector3.zero
 end
 
 --------------------------------------------------

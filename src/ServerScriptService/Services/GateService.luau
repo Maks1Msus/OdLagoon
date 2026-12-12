@@ -36,6 +36,12 @@ function Gate:Charge(character, wear)
     if r.Overloaded then
         r.LockedUntil = r.LastCast + gate.LockDuration / math.clamp(r.Stability / gate.Stability, 0.75, 1.5)
     end
+    character:SetAttribute("GateCoolingAt", workspace:GetServerTimeNow() + gate.Delay)
+    if r.Overloaded then
+        local rate = gate.Recovery * math.clamp(r.Stability / gate.Stability, 0.75, 1.5) * gate.OverloadRecoveryScale
+        local cooldown = gate.Delay + (r.Wear - gate.UnlockWear) / rate
+        character:SetAttribute("GateUnlockAt", workspace:GetServerTimeNow() + math.max(cooldown, r.LockedUntil - r.LastCast))
+    end
     character:SetAttribute("GateWear", math.ceil(r.Wear))
     character:SetAttribute("GateOverloaded", r.Overloaded)
     return r.Overloaded
@@ -51,10 +57,11 @@ function Gate:Step(dt, now)
                 local rate = gate.Recovery * math.clamp(r.Stability / gate.Stability, 0.75, 1.5)
                 r.Wear = math.max(0, r.Wear - rate * (r.Overloaded and gate.OverloadRecoveryScale or 1) * dtWear)
                 character:SetAttribute("GateWear", math.ceil(r.Wear))
-                if r.Overloaded and now >= r.LockedUntil and r.Wear <= gate.UnlockWear then
-                    r.Overloaded = false
-                    character:SetAttribute("GateOverloaded", false)
-                end
+            end
+            if r.Overloaded and now >= r.LockedUntil and r.Wear <= gate.UnlockWear then
+                r.Overloaded = false
+                character:SetAttribute("GateOverloaded", false)
+                character:SetAttribute("GateUnlockAt", nil)
             end
             local dtMana = math.clamp(now - r.LastCast - Config.ManaDelay, 0, dt)
             if dtMana > 0 and State:GetState(character) == "Idle" then

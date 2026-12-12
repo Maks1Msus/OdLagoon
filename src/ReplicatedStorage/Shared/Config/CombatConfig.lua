@@ -3,7 +3,7 @@
 -- клиент только для темпа атак и анимаций (решает всё равно сервер).
 
 local CombatConfig = {}
-CombatConfig.DebugHitboxes = true
+CombatConfig.DebugHitboxes = false
 
 -- Атрибут Tool, по которому СЕРВЕР определяет оружие.
 -- Ставится только сервером: клиент не может создать Tool или изменить атрибут так,
@@ -39,7 +39,7 @@ CombatConfig.CooldownTolerance = 0.05
 CombatConfig.HitboxHeight = 6
 
 -- Печатать в Output каждую атаку (удобно при отладке, потом выключить)
-CombatConfig.DebugLogging = true
+CombatConfig.DebugLogging = false
 
 -- Интервал серверных проверок Active. 0 = каждый Heartbeat, после шага физики.
 -- Каждая цель всё равно поражается не более одного раза за удар.

@@ -305,11 +305,15 @@ function CombatService:ApplyAbilityEffect(context, target, origin)
         return
     end
     if not IsPvPAllowed(context.Player, target) then return end
+    if CombatStateService:IsDodgeInvulnerable(target) then
+        target:SetAttribute("EvadedAt", workspace:GetServerTimeNow())
+        return
+    end
     local outcome = CombatStateService:ApplyDamage(target, effect.Damage, origin, context.Caster, nil, function()
         return PostureService:AddPosture(target, effect.PostureDamage, {
             Source = context.Caster, Reason = "BlockedAbility", MoveId = context.AbilityId,
         }).Broke
-    end)
+    end, context)
     local feedback = RemoteService:GetEvent("CombatFeedback")
     if outcome.Result == CombatStates.DamageResults.Hit and outcome.Damage > 0 then
         CombatStateService:ApplyStun(target, effect.HitStun, "Ability")
@@ -451,7 +455,7 @@ function CombatService:RunActiveWindow(attack)
 
     local hits = 0
     local scans = 0
-    local evaded = moveId == "Heavy" and {} or nil
+    local evaded = {}
 
     while CombatStateService:IsAttackActive(character, attackId) do
         local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -481,9 +485,11 @@ function CombatService:RunActiveWindow(attack)
             -- RegisterHit подтверждает, что удар ещё в Active и цель ещё не поражена
             if CombatStateService:IsDodgeInvulnerable(target.Model) then
                 -- A successful evasion covers this swing even after the i-frames expire.
-                if evaded then evaded[target.Model] = true end
+                evaded[target.Model] = true
+                target.Model:SetAttribute("EvadedAt", workspace:GetServerTimeNow())
             elseif CombatStateService:RegisterHit(character, attackId, target.Model) then
                 hits += 1
+                character:SetAttribute("LastContact", attackId)
 
                 -- Направление блока берётся от позиции атакующего на момент попадания
                 local outcome = CombatStateService:ApplyDamage(

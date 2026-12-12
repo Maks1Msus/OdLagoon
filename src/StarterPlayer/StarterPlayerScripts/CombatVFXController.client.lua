@@ -236,6 +236,11 @@ local function UpdateCharacter(character, entry, now, deltaTime)
     then
         handle = FindHandle(character, weaponId)
     end
+    if state == "UsingAbility" and character:GetAttribute("AbilityId") == "SwordUppercut"
+        and character:GetAttribute("AbilityPhase") == "Active" then
+        handle = FindHandle(character, "Sword")
+        attackId = character:GetAttribute("AbilityCastId")
+    end
     local resources = entry.TrailResources
     if resources and (not handle or resources.Handle ~= handle or resources.AttackId ~= attackId) then
         ClearTrail(entry)

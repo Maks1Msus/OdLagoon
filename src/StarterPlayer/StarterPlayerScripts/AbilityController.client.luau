@@ -9,26 +9,38 @@ local Config = require(Shared.Config.AbilityConfig)
 local Magic = require(Shared.Config.MagicConfig)
 local Registry = require(Shared.Abilities.AbilityRegistry)
 local Composer = require(Shared.Magic.SpellComposer)
-local Hud = require(script.Parent.Interface.AbilityHud)
+local Hud = require(script.Parent:WaitForChild("Interface"):WaitForChild("AbilityHud"))
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local events = remotes:WaitForChild("Events")
 local request = events:WaitForChild("AbilityRequest")
 local magicRequest = events:WaitForChild("MagicRequest")
 local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui")
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Name, gui.ResetOnSpawn = "AbilityHUD", false
 gui.Parent = player:WaitForChild("PlayerGui")
 
+local Controls = require(script.Parent:WaitForChild("InputManager"))
 local profile, element, form, binding, pendingCast
 local bindings = table.clone(Config.Bindings)
 local intensity, revision = 0, 0
 local compose, settings = false, false
 local message, messageUntil = "", 0
 local render
-local previousBackpack
+local previousBackpack = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack)
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+local reticle = Instance.new("ScreenGui")
+reticle.Name,reticle.IgnoreGuiInset,reticle.ResetOnSpawn = "CastingAim",true,false
+reticle.Enabled=false
+reticle.Parent=player:WaitForChild("PlayerGui")
+local dot=Instance.new("Frame")
+dot.Size,dot.AnchorPoint,dot.Position=UDim2.fromOffset(5,5),Vector2.new(0.5,0.5),UDim2.fromScale(0.5,0.5)
+dot.Rotation,dot.BackgroundColor3,dot.BorderSizePixel=45,Color3.fromRGB(255,235,189),0
+dot.Parent=reticle
+Instance.new("UIStroke",dot).Transparency=0.28
 
 local function notify(text)
-    message, messageUntil = text, os.clock() + 2
+    message, messageUntil = tostring(text or ""), os.clock() + 1.65
 end
 
 local function recipe()
@@ -42,9 +54,10 @@ local function aim()
     if not camera or not root then return nil end
     local params = RaycastParams.new()
     params.FilterDescendantsInstances = { c }
-    local ray = camera.CFrame.LookVector * 100
-    local hit = workspace:Raycast(camera.CFrame.Position, ray, params)
-    local point = hit and hit.Position or camera.CFrame.Position + ray
+    local center = camera.ViewportSize / 2
+    local ray = camera:ViewportPointToRay(center.X, center.Y)
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 180, params)
+    local point = hit and hit.Position or ray.Origin + ray.Direction * 180
     local delta = point - (root.Position + Vector3.yAxis)
     return delta.Magnitude > 0.01 and delta.Unit or camera.CFrame.LookVector
 end
@@ -53,9 +66,12 @@ local function action(id)
     if player:GetAttribute("OudLagoonMenuOpen") or Input:GetFocusedTextBox() then return end
     if id == "Keys" then settings = not settings; binding = nil
     elseif id == "MagicMode" then compose = not compose; settings = false; binding = nil
+    elseif id == "Weapon" then events.InteractionRequest:FireServer("ToggleSword")
     elseif settings or not profile then return
     elseif Config.DefaultSlots[id] ~= nil then
-        if profile.Loadout.Abilities[id] ~= "" and aim() then request:FireServer("Slot", id, aim()) end
+        local direction=aim()
+        if profile.Loadout.Abilities[id] ~= "" and direction then request:FireServer("Slot", id, direction)
+        else notify("Empty ability slot") end
     elseif compose then
         if Magic.Elements[id] then
             intensity = element == id and math.min(intensity + 1, #Magic.Intensity) or 1
@@ -86,14 +102,9 @@ local draw = Hud.new(gui, Config, action, function(id)
 end)
 
 render = function()
-    local hideBackpack = compose and not player:GetAttribute("OudLagoonMenuOpen")
-    if hideBackpack and previousBackpack == nil then
-        previousBackpack = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack)
-        StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
-    elseif not hideBackpack and previousBackpack ~= nil then
-        StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, previousBackpack)
-        previousBackpack = nil
-    end
+    reticle.Enabled = compose and not settings and not player:GetAttribute("OudLagoonMenuOpen")
+    if player:GetAttribute("SpellAiming") ~= reticle.Enabled then player:SetAttribute("SpellAiming", reticle.Enabled) end
+    if player:GetAttribute("ControlSettings") ~= settings then player:SetAttribute("ControlSettings", settings) end
     local c = player.Character
     local wear = c and c:GetAttribute("GateWear") or 0
     local overloaded = c and c:GetAttribute("GateOverloaded")
@@ -103,13 +114,13 @@ render = function()
         local definition = Registry[abilityId]
         if definition then
             local remaining = math.ceil((c and c:GetAttribute("Cooldown_"..abilityId) or 0) - workspace:GetServerTimeNow())
-            slots[slot] = { Label = remaining > 0 and remaining.."s" or definition.Name, Ready = remaining <= 0 }
+            slots[slot] = { Label = remaining > 0 and remaining.."s" or definition.Name, Ready = remaining <= 0, Fraction = math.clamp(((c and c:GetAttribute("Cooldown_"..abilityId) or 0) - workspace:GetServerTimeNow()) / definition.Cooldown, 0, 1) }
         end
     end
     local projected = wear + (spell and spell.GateWear or 0)
     draw({ Hidden = player:GetAttribute("OudLagoonMenuOpen"), Settings = settings, Compose = compose,
         Binding = binding, Bindings = bindings, Wear = wear, MaxWear = Magic.Gate.Max, Overloaded = overloaded,
-        Slots = slots, Element = element, Form = form, Name = spell and spell.Name or
+        Projected = projected, Intensity = intensity, Slots = slots, Element = element, Form = form, Name = spell and spell.Name or
             ((element and element.." ×"..intensity or "Choose an element") .. "  ·  " .. (form or "Choose a form")),
         Estimate = spell and string.format("Mana %d   ·   Gate %d → %d%s", spell.ManaCost, wear, projected,
             projected >= Magic.Gate.Max and "  OVERLOAD" or "") or "",
@@ -123,8 +134,9 @@ local function bindKeys()
     for _, id in ipairs(Config.ActionOrder) do
         local name = "OudAbility_"..id
         Context:UnbindAction(name)
+        if Config.CombatKeys[id] then continue end
         Context:BindActionAtPriority(name, function(_, state)
-            if binding or player:GetAttribute("OudLagoonMenuOpen") or Input:GetFocusedTextBox() then
+            if settings or binding or player:GetAttribute("OudLagoonMenuOpen") or Input:GetFocusedTextBox() then
                 return Enum.ContextActionResult.Pass
             end
             if id ~= "MagicMode" and Config.DefaultSlots[id] == nil and not compose then
@@ -137,8 +149,10 @@ local function bindKeys()
 end
 
 Input.InputBegan:Connect(function(input)
-    if not binding or input.UserInputType ~= Enum.UserInputType.Keyboard or Input:GetFocusedTextBox() then return end
-    local key, id = input.KeyCode.Name, binding
+    if not binding or Input:GetFocusedTextBox() then return end
+    local key = input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode.Name or input.UserInputType.Name
+    if key ~= "MouseButton1" and key ~= "MouseButton3" and input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local id = binding
     binding = nil
     if key ~= "Escape" then
         if Config.CanBind(bindings, id, key) then request:FireServer("Bind", id, key)
@@ -149,7 +163,8 @@ end)
 
 local function onProfile(snapshot)
     if not snapshot or not snapshot.Loadout or (profile and snapshot.Revision < profile.Revision) then return end
-    profile, bindings = snapshot, snapshot.Loadout.Bindings
+    profile, bindings = snapshot, Config.Normalize(snapshot.Loadout.Bindings)
+    Controls.Update(bindings)
     bindKeys()
     render()
 end
@@ -170,11 +185,26 @@ events:WaitForChild("AbilityResult").OnClientEvent:Connect(function(c, kind, tex
     render()
 end)
 player.CharacterAdded:Connect(function()
+    StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
     compose, settings, binding, element, form, intensity, pendingCast = false, false, nil, nil, nil, 0, nil
 end)
 player:GetAttributeChangedSignal("OudLagoonMenuOpen"):Connect(function()
     if player:GetAttribute("OudLagoonMenuOpen") then binding = nil; settings = false end
     render()
+end)
+events:WaitForChild("CombatStateChanged").OnClientEvent:Connect(function(payload)
+    if payload.Character ~= player.Character then return end
+    if payload.RejectedMove and payload.State ~= "Attacking" then
+        notify(payload.State == "Idle" and "Attack on cooldown" or "Action locked · "..payload.State)
+    elseif payload.DashReply and payload.DashReply.Reason then
+        notify("Dash · "..payload.DashReply.Reason)
+    end
+end)
+events:WaitForChild("CombatVFX").OnClientEvent:Connect(function(d)
+    if d.Target == player.Character and d.Result then
+        local move=(d.MoveId or "Impact"):gsub(":(%d+):", " ×%1 ")
+        notify(d.Result == "Hit" and string.format("%s   −%d HP",move,math.round(d.Damage or 0)) or d.Result)
+    end
 end)
 local elapsed = 0
 Run.Heartbeat:Connect(function(dt)
@@ -191,6 +221,9 @@ script.Destroying:Connect(function()
     for _, id in ipairs(Config.ActionOrder) do Context:UnbindAction("OudAbility_"..id) end
     if previousBackpack ~= nil then StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, previousBackpack) end
     gui:Destroy()
+    player:SetAttribute("SpellAiming",false)
+    player:SetAttribute("ControlSettings",false)
+    reticle:Destroy()
 end)
 bindKeys()
 render()

@@ -1,4 +1,16 @@
 local Theme = {}
+local lastSound=0
+local function cue(speed)
+    if os.clock()-lastSound<0.055 then return end
+    lastSound=os.clock()
+    local sound=Instance.new("Sound")
+    sound.SoundId="rbxasset://sounds/volume_slider.ogg"
+    sound.PlaybackSpeed=speed
+    sound.Volume=0.09*(game:GetService("Players").LocalPlayer:GetAttribute("MixUI") or 1)
+    sound.Parent=game:GetService("SoundService")
+    sound:Play()
+    game:GetService("Debris"):AddItem(sound,1)
+end
 
 Theme.Colors = {
     Panel = Color3.fromRGB(28, 30, 33),
@@ -59,7 +71,8 @@ function Theme.button(parent, name, text, position, size, callback)
         TextSize = 15,
     })
     Theme.setButtonEnabled(button, true)
-    button.Activated:Connect(callback)
+    button.MouseEnter:Connect(function() if button.Interactable then cue(1.7) end end)
+    button.Activated:Connect(function(...) cue(1.2) callback(...) end)
     return button
 end
 

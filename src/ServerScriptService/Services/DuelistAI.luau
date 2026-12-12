@@ -70,7 +70,8 @@ local function defend(entry, profile, target, distance, now)
     local time = workspace:GetServerTimeNow()
     local remaining = (action.PhaseEndsAt or action.StartedAt + action.Duration) - time
     if remaining <= 0 then return false end
-    if time - action.StartedAt < profile.ReactionTime or remaining > 0.14 then return true end
+    if time - action.StartedAt < profile.ReactionTime then return false end
+    if remaining > 0.14 then return true end
     if entry.RespondedAt == action.StartedAt then return false end
     entry.RespondedAt = action.StartedAt
     local roll = random:NextNumber()
@@ -81,9 +82,11 @@ local function defend(entry, profile, target, distance, now)
             return true
         end
     end
+    -- A failed dodge must not turn into a free parry.
+    if roll < profile.DodgeChance then return false end
     local parry = roll < profile.DodgeChance + profile.ParryChance
     if (parry or roll < profile.DodgeChance + profile.ParryChance + profile.BlockChance)
-        and State:StartBlock(entry.Model) then
+        and State:StartBlock(entry.Model, not parry) then
         entry.BlockEndsAt = now + (parry and entry.Config.ParryDuration or entry.Config.BlockDuration)
         return true
     end
@@ -128,6 +131,25 @@ function Duelist.Busy(entry, profile, state)
     end
 end
 
+local function pressure(character)
+    return (character:GetAttribute("CombatPosture") or 0) / math.max(1, character:GetAttribute("CombatMaxPosture") or 100)
+end
+
+local function reposition(entry, target, retreat)
+    local root = entry.Root
+    local params = RaycastParams.new()
+    params.FilterDescendantsInstances = {entry.Model, target.Parent}
+    params.RespectCanCollide = true
+    local side = random:NextNumber() < 0.5 and -1 or 1
+    for _, sign in {side, -side} do
+        local offset = root.CFrame.RightVector * sign * 4 - root.CFrame.LookVector * (retreat and 5 or 0)
+        local goal = root.Position + offset
+        if (goal - entry.Home.Position).Magnitude < entry.Config.LeashRange - 1
+            and not workspace:Blockcast(root.CFrame, root.Size * 0.9, offset, params)
+            and workspace:Raycast(goal, -Vector3.yAxis * 6, params) then return goal end
+    end
+end
+
 -- Return true to close the distance. Otherwise hold position and face the target.
 function Duelist.Decide(entry, profile, target, distance, facing, now)
     local model = entry.Model
@@ -136,11 +158,15 @@ function Duelist.Decide(entry, profile, target, distance, facing, now)
         entry.DuelTarget = target
         entry.NextDecisionAt = now + profile.ReactionTime
     end
+    if not visible(entry, target) then return true, nil, true end
     if not facing then return false end
-    if defend(entry, profile, target, distance, now) then return false end
+    if defend(entry, profile, target, distance, now) then
+        entry.StepUntil = nil
+        return false
+    end
+    if entry.StepUntil and now < entry.StepUntil then return false, entry.StepGoal end
     if now < entry.NextDecisionAt then return distance > 8 end
     entry.NextDecisionAt = now + 0.12
-    if not visible(entry, target) then return true end
     local enemyState = State:GetState(target.Parent)
     local ready = now >= (entry.NextSpell or 0)
     if ready and entry.Humanoid.Health < entry.Humanoid.MaxHealth * 0.55
@@ -149,8 +175,28 @@ function Duelist.Decide(entry, profile, target, distance, facing, now)
         entry.NextHeal = now + profile.HealInterval
         return false
     end
+    local retreat = pressure(model) > 0.77 or (profile.Ranged and distance < 10)
+    if distance < 13 and now >= (entry.NextStep or 0) and (retreat or
+        (distance >= 6 and enemyState == States.Idle and random:NextNumber() < 0.16)) then
+        entry.NextStep = now + (retreat and 1.15 or 2.5)
+        entry.StepGoal = reposition(entry, target, retreat)
+        if entry.StepGoal then
+            entry.StepUntil = now + (retreat and 0.44 or 0.29)
+            return false, entry.StepGoal
+        end
+    end
+    if profile.Ranged and (model:GetAttribute("Mana") or 100) >= 5 and not model:GetAttribute("GateOverloaded") then
+        if ready then
+            local index = entry.RangeIndex or 0
+            local form = distance < 10 and "Forward" or (index % 2 == 0 and "Area" or "Projectile")
+            if cast(entry, target, profile, now, index % 3 == 0 and "Fire" or "Wind", form, random:NextInteger(1, 2)) then
+                entry.RangeIndex = index + 1
+                return false
+            end
+        elseif distance <= 24 then return false end
+    end
     if distance > 8 then
-        if distance >= 12 and distance <= 24 and State:GetDashLightCooldownRemaining(model) <= 0
+        if not profile.Ranged and distance >= 12 and distance <= 24 and State:GetDashLightCooldownRemaining(model) <= 0
             and (not ready or entry.OpenWithDash) then
             local ok, id = dodge(entry, "Forward", distance - 3)
             if ok then
@@ -177,7 +223,7 @@ function Duelist.Decide(entry, profile, target, distance, facing, now)
     local swing = State:GetAttackAnimationState(target.Parent)
     local punish = swing and swing.Phase == "Recovery"
         and swing.StartedAt + swing.Duration - workspace:GetServerTimeNow() > 0.32
-    if enemyState == States.Blocking or punish or index % 5 == 3 then
+    if enemyState == States.Blocking or pressure(target.Parent) >= 0.72 or punish or index % 5 == 3 then
         if Combat:PerformNPCMove(model, "Heavy", options) then
             entry.MeleeIndex = index + 1
             return false

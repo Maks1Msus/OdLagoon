@@ -1,4 +1,4 @@
-local Theme = require(script.Parent.Theme)
+local Theme = require(script.Parent:WaitForChild("Theme"))
 
 local CharacterPreview = {}
 CharacterPreview.__index = CharacterPreview

@@ -54,7 +54,7 @@ local function SpawnSlot(slot)
     model:SetAttribute("Respawn", slot.Config.Respawn ~= false)
     model:SetAttribute("AIState", "Idle")
     local profile = Config.Profiles[model:GetAttribute("AIProfile")]
-    humanoid.DisplayName = profile.Weapon and "Duelist" or "Training Enemy"
+    humanoid.DisplayName = profile.Ranged and "Arcanist" or profile.Weapon and "Duelist" or "Training Enemy"
     model:SetAttribute("Strength", settings.Strength)
     humanoid.MaxHealth = settings.MaxHealth
     humanoid.Health = settings.MaxHealth
@@ -62,7 +62,7 @@ local function SpawnSlot(slot)
     humanoid.BreakJointsOnDeath = false
     humanoid.JumpPower = 0
     humanoid.JumpHeight = 0
-    humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
+    humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
     humanoid.NameDisplayDistance = 60
     humanoid.HealthDisplayDistance = 60
     if not humanoid:FindFirstChildOfClass("Animator") then Instance.new("Animator", humanoid) end

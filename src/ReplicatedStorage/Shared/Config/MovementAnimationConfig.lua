@@ -6,7 +6,7 @@ Config.Settings = {
 	-- Animation blending
 	FadeIn = 0.12,
 	FadeOut = 0.12,
-	DirectionBlendTime = 0.15,
+	DirectionBlendTime = 0.095,
 
 	-- Movement
 	SprintSpeedMultiplier = 2,

@@ -19,3 +19,13 @@
 .env
 .env.*
 !.env.example
+
+# Local Studio recovery, Rojo output and playtest artifacts
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxl.bak*
+*.rbxlx.bak*
+*.autosave
+*.sourcemap.json
+/Backups/
+/Playtest/

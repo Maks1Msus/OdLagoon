@@ -10,9 +10,9 @@ local Config = require(Shared.Config.ProgressionConfig)
 local StatRules = require(Shared.Progression.StatRules)
 local WeaponRegistry = require(Shared.Weapons.WeaponRegistry)
 local Interface = script.Parent:WaitForChild("Interface")
-local CharacterMenu = require(Interface.CharacterMenu)
-local Hud = require(Interface.Hud)
-local Theme = require(Interface.Theme)
+local CharacterMenu = require(Interface:WaitForChild("CharacterMenu"))
+local Hud = require(Interface:WaitForChild("Hud"))
+local Theme = require(Interface:WaitForChild("Theme"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local functions = remotes:WaitForChild("Functions")
@@ -205,7 +205,7 @@ local function reset()
 end
 
 local function setOpen(open)
-    if open == menu.Overlay.Visible then
+    if open == player:GetAttribute(OPEN_ATTRIBUTE) then
         return
     end
     if open then
@@ -219,7 +219,13 @@ local function setOpen(open)
         state.ResetArmed = false
     end
     player:SetAttribute(OPEN_ATTRIBUTE, open)
-    menu.Overlay.Visible = open
+    local overlay = menu.Overlay
+    overlay.Visible = true
+    if open then overlay.BackgroundTransparency=1 end
+    game:GetService("TweenService"):Create(overlay,TweenInfo.new(0.14),{BackgroundTransparency=open and 0.36 or 1}):Play()
+    if not open then task.delay(0.14,function()
+        if not player:GetAttribute(OPEN_ATTRIBUTE) then overlay.Visible=false end
+    end) end
     hud.OpenButton.Visible = not open
     hud.Status.Visible = not open
     menu.Preview:setCharacter(open and player.Character or nil)
@@ -229,7 +235,7 @@ local function setOpen(open)
 end
 
 local function toggle()
-    setOpen(not menu.Overlay.Visible)
+    setOpen(not player:GetAttribute(OPEN_ATTRIBUTE))
 end
 
 menu = CharacterMenu.new(root, player.DisplayName, {
@@ -263,24 +269,61 @@ local function addNpcBar(model)
     if npcBars[model] or not model:IsA("Model") then return end
     local bar = Instance.new("BillboardGui")
     bar.Name = "PostureMeter"
-    bar.Size = UDim2.fromOffset(90, 6)
+    bar.Size = UDim2.fromOffset(116, 14)
     bar.StudsOffsetWorldSpace = Vector3.new(0, 2.5, 0)
     bar.MaxDistance = 45
     bar.Parent = screen
-    local track = Theme.frame(bar, "Track", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), Theme.Colors.Surface)
+    local track = Theme.frame(bar, "Track", UDim2.fromScale(0, 0.65), UDim2.fromScale(1, 0.35), Theme.Colors.Surface)
+    local hp = Theme.frame(bar, "Health", UDim2.fromScale(0,0), UDim2.fromScale(1,0.5), Theme.Colors.Surface)
+    local health = Theme.frame(hp, "Current", UDim2.fromScale(0,0), UDim2.fromScale(1,1), Theme.Colors.Health)
     local fill = Theme.frame(track, "Posture", UDim2.fromScale(0, 0), UDim2.fromScale(0, 1), Theme.Colors.Accent)
     local function refresh()
         local maximum = model:GetAttribute("CombatMaxPosture") or 0
         local value = model:GetAttribute("CombatPosture") or 0
         bar.Adornee = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
-        bar.Enabled = bar.Adornee ~= nil and value > 0 and maximum > 0
+        local h = model:FindFirstChildOfClass("Humanoid")
+        bar.Enabled = bar.Adornee ~= nil and h ~= nil and h.Health > 0 and
+            ((model:GetAttribute("CombatUntil") or 0) > workspace:GetServerTimeNow() or value > 0)
+        if h then health.Size = UDim2.fromScale(math.clamp(h.Health / math.max(h.MaxHealth,1),0,1),1) end
+        fill.BackgroundColor3 = value > maximum*0.85 and Theme.Colors.Error or Theme.Colors.Accent
         fill.Size = UDim2.fromScale(math.clamp(value / math.max(1, maximum), 0, 1), 1)
     end
-    npcBars[model] = { Bar = bar, model:GetAttributeChangedSignal("CombatPosture"):Connect(refresh),
+    npcBars[model] = { Bar = bar, Refresh = refresh, model:GetAttributeChangedSignal("CombatPosture"):Connect(refresh),
         model:GetAttributeChangedSignal("CombatMaxPosture"):Connect(refresh),
         model.ChildAdded:Connect(refresh), model.ChildRemoved:Connect(refresh) }
     refresh()
 end
+-- Hide the shared stand prompt only on the owning client. The server still checks
+-- distance and ownership, and a streamed-in stand may have a new prompt instance.
+local pickup = require(Shared.Config.SwordPickupConfig)
+local weaponAttribute = require(Shared.Config.CombatConfig).WeaponAttribute
+local prompt
+local function updatePickupPrompt()
+    if not pickup.Enabled then return end
+    if not prompt or not prompt:IsDescendantOf(workspace) then
+        local stand = workspace:FindFirstChild(pickup.StandName)
+        prompt = stand and stand:FindFirstChild("SwordPrompt", true)
+    end
+    if not prompt or not prompt:IsA("ProximityPrompt") then return end
+    local owned = false
+    for _, container in {player.Character, player:FindFirstChildOfClass("Backpack")} do
+        for _, item in container:GetChildren() do
+            if item:IsA("Tool") and item:GetAttribute(weaponAttribute) == "Sword" then
+                owned = true
+                break
+            end
+        end
+        if owned then break end
+    end
+    prompt.Enabled = not owned
+end
+local refreshAt = 0
+RunService.Heartbeat:Connect(function()
+    if os.clock() < refreshAt then return end
+    refreshAt = os.clock()+0.12
+    updatePickupPrompt()
+    for _,entry in npcBars do entry.Refresh() end
+end)
 collection:GetInstanceAddedSignal("PostureNPC"):Connect(addNpcBar)
 collection:GetInstanceRemovedSignal("PostureNPC"):Connect(function(model)
     local entry = npcBars[model]

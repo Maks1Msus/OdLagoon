@@ -21,6 +21,9 @@ local EnemyConfig = {
         Blocking = { Chase = false, Attack = false, BlockChance = 1, ParryChance = 0 },
         Parry = { Chase = false, Attack = false, BlockChance = 0, ParryChance = 1 },
         Aggressive = { Chase = true, Attack = true, BlockChance = 0, ParryChance = 0 },
+        Mage = { Chase = true, Attack = true, Ranged = true, WalkSpeed = 13, ReactionTime = 0.22,
+            DodgeChance = 0.30, BlockChance = 0.12, ParryChance = 0.06, ComboParryChance = 0,
+            SpellInterval = 2.4, HealInterval = 16 },
         Duelist = {
             Chase = true, Attack = true, Weapon = "Sword", WalkSpeed = 16,
             ReactionTime = 0.15, DodgeChance = 0.28, ParryChance = 0.18, BlockChance = 0.16,
@@ -62,9 +65,9 @@ function EnemyConfig.Validate()
     end
     for name, profile in pairs(EnemyConfig.Profiles) do
         assert(type(profile.Chase) == "boolean" and type(profile.Attack) == "boolean", "Invalid enemy profile " .. name)
-        if name == "Duelist" then
-            assert(profile.DodgeChance >= 0 and profile.ComboParryChance >= 0 and profile.ComboParryChance <= 1
-                and profile.DodgeChance + profile.ParryChance + profile.BlockChance <= 1, "Invalid Duelist defense")
+        if name == "Duelist" or profile.Ranged then
+            assert(finite(profile.ReactionTime) and profile.ReactionTime > 0 and profile.DodgeChance >= 0 and profile.ComboParryChance >= 0 and profile.ComboParryChance <= 1
+                and profile.DodgeChance + profile.ParryChance + profile.BlockChance <= 1, "Invalid defense for " .. name)
         end
         local block = profile.BlockChance or 0
         local parry = profile.ParryChance or 0

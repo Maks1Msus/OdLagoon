@@ -2,10 +2,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.ProgressionConfig)
 local StatRules = require(Shared.Progression.StatRules)
-local Theme = require(script.Parent.Theme)
-local CharacterPreview = require(script.Parent.CharacterPreview)
-local ProgressionPages = require(script.Parent.ProgressionPages)
-local DebugPage = require(script.Parent.DebugPage)
+local Theme = require(script.Parent:WaitForChild("Theme"))
+local CharacterPreview = require(script.Parent:WaitForChild("CharacterPreview"))
+local ProgressionPages = require(script.Parent:WaitForChild("ProgressionPages"))
+local DebugPage = require(script.Parent:WaitForChild("DebugPage"))
 
 local CharacterMenu = {}
 CharacterMenu.__index = CharacterMenu

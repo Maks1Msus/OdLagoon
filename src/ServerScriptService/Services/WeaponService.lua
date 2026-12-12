@@ -266,6 +266,26 @@ function WeaponService:Give(player, weaponId)
     end
 
     local tool = CreateTool(weaponId, weapon)
+    if weaponId == "Sword" then
+        local sheath
+        local function clear()
+            if sheath then sheath:Destroy() sheath = nil end
+        end
+        local function refresh()
+            clear()
+            local character = player.Character
+            local torso = character and character:FindFirstChild("Torso")
+            if tool.Parent ~= backpack or not torso then return end
+            sheath = Instance.new("Folder")
+            sheath.Name = "SheathedSword"
+            local frame = torso.CFrame * CFrame.new(1, -1, 0)
+                * CFrame.Angles(math.rad(-75), 0, math.rad(0)) * CFrame.Angles(-math.pi/2, 0, 0)
+            self:MountSword(sheath, frame, torso)
+            sheath.Parent = character
+        end
+        tool:GetPropertyChangedSignal("Parent"):Connect(refresh)
+        tool.Destroying:Connect(clear)
+    end
     tool.Parent = backpack
 
     return tool

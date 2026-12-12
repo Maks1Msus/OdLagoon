@@ -234,7 +234,7 @@ function DataService:LoadProfile(player)
                 if old == nil then
                     status = "new"
                     claimed = CreateDefaultData()
-                elseif type(old) ~= "table" then
+                elseif type(old) ~= "table" or (old.Version ~= nil and (type(old.Version) ~= "number" or old.Version > GameConfig.DataVersion or old.Version < 1 or old.Version % 1 ~= 0)) then
                     status = "corrupt"
                     return nil
                 elseif IsLockedByOtherServer(old) then
@@ -294,7 +294,11 @@ function DataService:LoadProfile(player)
 
     loaded.SessionLock = nil
 
+    if (loaded.Version or 1) > GameConfig.DataVersion then return nil, "Corrupt" end
     Migrate(loaded)
+    if type(loaded.Loadout) ~= "table" then loaded.Loadout = {} end
+    loaded.Loadout.Bindings = AbilityConfig.Normalize(loaded.Loadout.Bindings)
+    if type(loaded.Loadout.Abilities) ~= "table" then loaded.Loadout.Abilities = {} end
     Reconcile(loaded, CreateDefaultData())
 
     Profiles[userId] = loaded

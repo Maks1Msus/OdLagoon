@@ -1,5 +1,5 @@
-local Theme = require(script.Parent.Theme)
-local ProgressionPages = require(script.Parent.ProgressionPages)
+local Theme = require(script.Parent:WaitForChild("Theme"))
+local ProgressionPages = require(script.Parent:WaitForChild("ProgressionPages"))
 local px = UDim2.fromOffset
 
 local DebugPage = {}

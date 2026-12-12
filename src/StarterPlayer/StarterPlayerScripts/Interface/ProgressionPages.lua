@@ -2,7 +2,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.ProgressionConfig)
 local StatRules = require(Shared.Progression.StatRules)
-local Theme = require(script.Parent.Theme)
+local Theme = require(script.Parent:WaitForChild("Theme"))
 
 local Pages = {}
 local Colors = Theme.Colors

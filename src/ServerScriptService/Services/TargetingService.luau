@@ -1,5 +1,6 @@
 local RunService = game:GetService("RunService")
-local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local Remote = require(script.Parent.RemoteService)
 local Combat = require(script.Parent.CombatService)
 local Targeting = {}
 
@@ -59,18 +60,23 @@ function Targeting.Prepare(caster, targeting, aim)
     return plan
 end
 
-local function visual(name, color, shape, size, frame, lifetime)
-    local part = Instance.new("Part")
-    part.Name, part.Shape, part.Material = name, shape, Enum.Material.Neon
-    part.Anchored = true
-    part.CanCollide = false
-    part.CanQuery = false
-    part.CanTouch = false
-    part.CastShadow, part.Transparency = false, 0.55
-    part.Size, part.CFrame, part.Color = size, frame, color
-    part.Parent = workspace
-    Debris:AddItem(part, lifetime)
-    return part
+-- Only gameplay is simulated here. Clients reconstruct visuals against the server clock.
+local active = {}
+local serial = 0
+local function emit(ctx, plan, stage, point)
+    local t = ctx.Targeting
+    local payload = {
+        Stage = stage, Id = plan.Id, ServerTime = workspace:GetServerTimeNow(),
+        Origin = point, Direction = plan.Direction, Caster = ctx.Caster, Ability = ctx.AbilityId,
+        Form = t.Type, Color = ctx.Color, Radius = t.Radius, Range = t.Range,
+        Duration = t.Duration, Speed = t.Speed, Width = t.Width,
+    }
+    for _, player in Players:GetPlayers() do
+        local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if root and (root.Position - point).Magnitude <= 160 then
+            Remote:GetEvent("SpellFX"):FireClient(player, payload)
+        end
+    end
 end
 
 local function scan(ctx, plan, center, box)
@@ -81,7 +87,12 @@ local function scan(ctx, plan, center, box)
     if box then
         parts = workspace:GetPartBoundsInBox(box, Vector3.new(targeting.Width, 6, targeting.Range), overlap)
     else
-        parts = workspace:GetPartBoundsInRadius(center, targeting.Radius, overlap)
+        if targeting.Type == "Area" then
+            local d = targeting.Radius * 2
+            parts = workspace:GetPartBoundsInBox(CFrame.new(center + Vector3.yAxis * 2), Vector3.new(d, 9, d), overlap)
+        else
+            parts = workspace:GetPartBoundsInRadius(center, targeting.Radius, overlap)
+        end
     end
     local seen = {}
     for _, part in ipairs(parts) do
@@ -89,8 +100,14 @@ local function scan(ctx, plan, center, box)
         if target and not seen[target] then
             seen[target] = true
             local root = target:FindFirstChild("HumanoidRootPart")
-            if root and (box or (root.Position - center).Magnitude <= targeting.Radius) then
-                local hit = workspace:Raycast(center, root.Position - center, plan.Filter)
+            local delta = root and root.Position - center
+            local area = targeting.Type == "Area"
+            local inside = delta and (box or (area and delta.Y >= -1.5 and delta.Y <= 6
+                and Vector3.new(delta.X, 0, delta.Z).Magnitude <= targeting.Radius)
+                or (not area and delta.Magnitude <= targeting.Radius))
+            if inside then
+                local origin = area and center + Vector3.yAxis * 2 or center
+                local hit = workspace:Raycast(origin, root.Position - origin, plan.Filter)
                 if not hit or hit.Instance:IsDescendantOf(target) then
                     Combat:ApplyAbilityEffect(ctx, target, center)
                     if ctx.Combat.ParryCaster and not ctx.StillCasting() then return end
@@ -100,46 +117,55 @@ local function scan(ctx, plan, center, box)
     end
 end
 
-local function projectile(ctx, plan)
+local function step(effect, dt)
+    local ctx, plan = effect.Context, effect.Plan
     local t = ctx.Targeting
-    local size = Vector3.one * t.Radius * 2
-    local part = visual("SpellProjectile", ctx.Color, Enum.PartType.Ball, size, CFrame.new(plan.Origin), t.Range / t.Speed + 1)
-    local position, remaining = plan.Origin, t.Range
-    local connection
-    connection = RunService.Heartbeat:Connect(function(dt)
-        local distance = math.min(remaining, t.Speed * dt)
-        local step = plan.Direction * distance
-        local hit = workspace:Raycast(position, step, plan.Filter)
-        if hit or remaining <= distance or not part.Parent then
-            connection:Disconnect()
-            part:Destroy()
-            local target = hit and actor(hit.Instance)
-            if target then Combat:ApplyAbilityEffect(ctx, target, position) end
-            return
+    if t.Type == "Area" then
+        effect.Age += dt
+        if effect.Age >= t.Duration then return true end
+        if effect.Age >= effect.Next then
+            effect.Next += t.TickRate
+            scan(ctx, plan, plan.Center)
         end
-        position = position + step
-        remaining -= distance
-        part.Position = position
-    end)
+        return false
+    end
+    local distance = math.min(effect.Left, t.Speed * dt)
+    if distance <= 0 then return false end
+    local delta = plan.Direction * distance
+    local hit = workspace:Spherecast(effect.Position, t.Radius, delta, plan.Filter)
+    if hit or distance >= effect.Left then
+        emit(ctx, plan, "Impact", hit and hit.Position or effect.Position + delta)
+        local target = hit and actor(hit.Instance)
+        if target then Combat:ApplyAbilityEffect(ctx, target, effect.Position) end
+        return true
+    end
+    effect.Left -= distance
+    effect.Position += delta
+    return false
 end
+
+RunService.Heartbeat:Connect(function(dt)
+    for i = #active, 1, -1 do
+        local ok, done = pcall(step, active[i], dt)
+        if not ok then warn("[Targeting]", done) end
+        if not ok or done then table.remove(active, i) end
+    end
+end)
 
 function Targeting.Release(ctx, plan)
     local t = ctx.Targeting
+    serial += 1
+    plan.Id = serial
+    emit(ctx, plan, "Release", plan.Center or plan.Origin)
     if t.Type == "Projectile" then
-        projectile(ctx, plan)
+        table.insert(active, { Context = ctx, Plan = plan, Left = t.Range, Position = plan.Origin })
     elseif t.Type == "Forward" then
         local box = CFrame.lookAt(plan.Origin, plan.Origin + plan.Direction) * CFrame.new(0, 0, -t.Range / 2)
-        visual("AbilitySweep", ctx.Color, Enum.PartType.Block, Vector3.new(t.Width, 0.45, t.Range), box, 0.16)
         scan(ctx, plan, plan.Origin, box)
     elseif t.Type == "Area" then
-        local disc = CFrame.new(plan.Center) * CFrame.Angles(0, 0, math.pi / 2)
-        visual("SpellArea", ctx.Color, Enum.PartType.Cylinder, Vector3.new(0.2, t.Radius * 2, t.Radius * 2), disc, t.Duration)
-        for tickIndex = 0, math.ceil(t.Duration / t.TickRate) - 1 do
-            task.delay(tickIndex * t.TickRate, function() scan(ctx, plan, plan.Center) end)
-        end
+        scan(ctx, plan, plan.Center)
+        table.insert(active, { Context = ctx, Plan = plan, Age = 0, Next = t.TickRate })
     elseif t.Type == "Self" then
-        visual("SpellPulse", ctx.Color, Enum.PartType.Ball, Vector3.one * (ctx.Combat.Restore and 3 or t.Radius * 2),
-            CFrame.new(plan.Origin), 0.2)
         if ctx.Combat.Restore then Combat:ApplyAbilityEffect(ctx, ctx.Caster, plan.Origin)
         else scan(ctx, plan, plan.Origin) end
     end

@@ -102,6 +102,11 @@ CombatAnimationConfig.Weapons = {
     },
 }
 
+-- Legacy Attack is the fallback used by both controllers for unnamed strikes.
+for _, slots in pairs(CombatAnimationConfig.Weapons) do
+    slots.Attack = slots.Light1
+end
+
 -- Общие анимации, не зависящие от оружия.
 CombatAnimationConfig.Common = {
     BlockStart = "rbxassetid://78504736522611",
@@ -110,8 +115,7 @@ CombatAnimationConfig.Common = {
     Parry = "rbxassetid://85973050461853",
     Hit1 = "rbxassetid://111879400919431",
     Hit2 = "rbxassetid://132558804486644",
-    
-
+    Hit3 = "rbxassetid://0", -- optional, excluded from the reaction pool until assigned
     PostureBreak = "rbxassetid://114102162645423", -- reuse stagger until a dedicated clip is authored
     Parried = "rbxassetid://114102162645423",
     Stunned = "rbxassetid://86159934712814",

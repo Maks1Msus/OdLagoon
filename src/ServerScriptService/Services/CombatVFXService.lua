@@ -47,6 +47,10 @@ local function Publish(character)
     character:SetAttribute(Attributes.DodgeIFrameEndsAt, dodge and dodge.IFrameEndsAt)
     character:SetAttribute(Attributes.DodgeEndsAt, dodge and dodge.EndsAt)
     local attack = CombatStateService:GetAttackAnimationState(character)
+    local stun = CombatStateService:GetStunAnimationState(character)
+    character:SetAttribute("StunCause", stun and stun.Source)
+    character:SetAttribute("SwingAt", attack and attack.StartedAt)
+    character:SetAttribute("SwingDuration", attack and attack.Duration)
     character:SetAttribute(Attributes.MoveId, attack and attack.MoveId)
     character:SetAttribute(Attributes.ArmorStartsAt, attack and attack.ArmorStartsAt)
     character:SetAttribute(Attributes.ArmorEndsAt, attack and attack.ArmorEndsAt)
@@ -79,11 +83,20 @@ function CombatVFXService:Init()
         return
     end
 
-    PostureService:OnBroken(function(character)
-        Broadcast(character, { Result = "PostureBreak" })
+    PostureService:OnBroken(function(character, context)
+        -- Block breaks are included in DamageApplied. A parry breaks the attacker instead.
+        if context and context.Reason == "Parried" then
+            local root = context.Source and GetRoot(context.Source)
+            Broadcast(character, {Result = "PostureBreak", Attacker = context.Source,
+                Origin = root and root.Position, MoveId = context.MoveId, WeaponId = context.WeaponId})
+        end
     end)
+    CombatStateService:OnStunUpdated(Publish)
     CombatStateService:OnStateChanged(function(character, state, oldState)
         Publish(character)
+        if state == "Attacking" or state == "UsingAbility" then
+            character:SetAttribute("CombatUntil", workspace:GetServerTimeNow() + 8)
+        end
         if oldState == CombatStates.Dodging and state ~= CombatStates.Dodging then
             Broadcast(character, { Kind = "CustomAction", Action = "StopDash" })
         end
@@ -101,10 +114,15 @@ function CombatVFXService:Init()
         end
     end)
     CombatStateService:OnDamageApplied(function(character, outcome, _sourcePosition, impact)
-        if outcome.PostureBroken or not Config.Reactions[outcome.Result] then
+        character:SetAttribute("CombatUntil", workspace:GetServerTimeNow() + 8)
+        if not Config.Reactions[outcome.Result] then
             return
         end
-        local payload = { Result = outcome.Result }
+        local payload = { Result = outcome.PostureBroken and "PostureBreak" or outcome.Result,
+            Origin = _sourcePosition, Attacker = impact and impact.Attacker,
+            MoveId = impact and impact.MoveId, WeaponId = impact and impact.WeaponId,
+            AttackId = impact and impact.AttackId, Damage = outcome.Damage }
+        if outcome.PostureBroken then Broadcast(character, payload) return end
         if impact and impact.MoveId == "Heavy" then
             if outcome.Result == CombatStates.DamageResults.Hit then payload.Reaction = "HeavyImpact" end
             if outcome.Result == CombatStates.DamageResults.Blocked then payload.Reaction = "HeavyBlock" end

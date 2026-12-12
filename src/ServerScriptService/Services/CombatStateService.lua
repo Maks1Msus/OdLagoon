@@ -109,7 +109,7 @@ local attackCounter = 0
 
 local function NewRecord()
     transitionCounter += 1
-    
+
 
     return {
         State = State.Idle,
@@ -538,7 +538,7 @@ local function Transition(self, character, newState, options, previousAttackId, 
             data.PhaseEndsAt = data.StartedAt + data.Cast.Startup
         elseif newState == State.Blocking then
             data.StartedAt = now
-            data.ParryEndsAt = now + CombatStateConfig.Block.ParryWindow
+            data.ParryEndsAt = data.GuardOnly and now or now + CombatStateConfig.Block.ParryWindow
         elseif newState == State.Dodging then
             data.DirectionId = data.DirectionId or "Forward"
             data.AnimationStartedAt = workspace:GetServerTimeNow()
@@ -1219,8 +1219,10 @@ function CombatStateService:TryComboParry(character)
     return started, reason
 end
 
-function CombatStateService:StartBlock(character)
-    return self:Transition(character, State.Blocking)
+-- A deliberate guard uses normal block damage and posture rules without a parry window.
+-- Player inputs always use the default timing.
+function CombatStateService:StartBlock(character, guardOnly)
+    return self:Transition(character, State.Blocking, { Data = { GuardOnly = guardOnly == true } })
 end
 
 -- Завершает блок. Действует только если персонаж сейчас блокирует: если блок уже снят
@@ -1324,7 +1326,7 @@ end
 -- sourcePosition - Vector3 позиции атакующего (для проверки направления).
 -- Возвращает { Result = DamageResults.*, Damage = нанесено, Absorbed = поглощено }.
 -- Оглушение атакующего при парировании появится вместе с ApplyStun (следующий этап).
-function CombatStateService:ApplyDamage(character, damage, sourcePosition, attacker, attackId, onBlocked)
+function CombatStateService:ApplyDamage(character, damage, sourcePosition, attacker, attackId, onBlocked, ability)
     local function Outcome(result, applied)
         return {
             Result = result,
@@ -1369,7 +1371,8 @@ function CombatStateService:ApplyDamage(character, damage, sourcePosition, attac
     -- Cosmetic metadata only; this does not change damage or hit detection.
     local source = attacker and Records[attacker]
     local attack = source and source.Attack
-    local impact
+    local impact = ability and { Attacker = attacker, WeaponId = ability.WeaponId,
+        MoveId = ability.AbilityId, CastId = ability.CastId }
     if source and source.State == State.Attacking and attack and attack.AttackId == attackId
         and attack.Phase == Phase.Active and attack.HitTargets[character] then
         impact = { Attacker = attacker, AttackId = attackId,

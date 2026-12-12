@@ -35,6 +35,10 @@ function Player:Play(character, key, token)
     local sound = Instance.new("Sound")
     sound.Name = "CombatSFX_" .. key
     sound.SoundId, sound.Volume, sound.PlaybackSpeed = clip.SoundId, clip.Volume, clip.PlaybackSpeed
+    local owner = game:GetService("Players").LocalPlayer
+    local group = (key:find("Step") or key == "Jump" or key == "Land") and "Ambience" or "Combat"
+    sound.Volume *= (owner:GetAttribute("Mix"..group) or 1) * (0.94 + math.random() * 0.12)
+    if key ~= "Parry" then sound.PlaybackSpeed *= 0.955 + math.random() * 0.09 end
     sound.RollOffMode = Enum.RollOffMode.InverseTapered
     sound.RollOffMinDistance, sound.RollOffMaxDistance = clip.RollOffMinDistance, clip.RollOffMaxDistance
     sound.Looped, sound.PlayOnRemove = false, false

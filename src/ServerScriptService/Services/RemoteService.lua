@@ -14,6 +14,7 @@ local EVENT_NAMES = {
     "ProfileUpdated",     -- сервер -> клиент
     "CombatRequest",      -- клиент -> сервер (см. CombatService)
     "CombatSFX",          -- server -> nearby clients: configured sound key
+    "SpellFX", -- authoritative release and impact positions
     "CombatVFX",          -- server -> nearby clients: confirmed impact effects
     "CombatFeedback",     -- сервер -> клиент (попадания, числа урона)
     "CombatStateRequest", -- клиент -> сервер: "BlockStart" | "BlockEnd" | "Sync" (см. CombatService)

@@ -30,7 +30,23 @@ local Config = {
         Hit1 = { SoundId = "136699507852787" },
         Hit2 = { SoundId = "136699507852787" },
         Hit3 = { SoundId = "136699507852787" },
-        DashHit = { SoundId = "" },
+        DashHit = { SoundId = "136699507852787", PlaybackSpeed = 1.12 },
+        SteelHit = { SoundId = "5763723309", PlaybackSpeed = 1.18 },
+        SteelHeavy = { SoundId = "5763723309", PlaybackSpeed = 0.62 },
+        Draw = { SoundId = "135315310485417", PlaybackSpeed = 1.32, Volume = 0.29 },
+        Sheathe = { SoundId = "5763723309", PlaybackSpeed = 1.36, Volume = 0.18 },
+        FireStart = { SoundId = "120430503624654", PlaybackSpeed = 0.57, Volume = 0.24 },
+        FireRelease = { SoundId = "rbxasset://sounds/impact_explosion_03.mp3", PlaybackSpeed = 1.52, Volume = 0.28 },
+        WindStart = { SoundId = "90586397812382", PlaybackSpeed = 0.65, Volume = 0.22 },
+        WindRelease = { SoundId = "125914564702009", PlaybackSpeed = 1.15, Volume = 0.42 },
+        Jump = { SoundId = "rbxasset://sounds/action_jump.mp3", Volume = 0.21 },
+        Land = { SoundId = "rbxasset://sounds/action_jump_land.mp3", Volume = 0.31 },
+        SoftStep = { SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3", PlaybackSpeed = 0.87, Volume = 0.1, MaxDuration = 0.16 },
+        HardStep = { SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3", PlaybackSpeed = 1.22, Volume = 0.16, MaxDuration = 0.14 },
+        MetalStep = { SoundId = "5763723309", PlaybackSpeed = 1.52, Volume = 0.08, MaxDuration = 0.14 },
+        GateCritical = { SoundId = "rbxasset://sounds/volume_slider.ogg", PlaybackSpeed = 0.7, Volume = 0.24 },
+        Overload = { SoundId = "136159508882086", PlaybackSpeed = 0.48, Volume = 0.52 },
+        Recovered = { SoundId = "rbxasset://sounds/volume_slider.ogg", PlaybackSpeed = 1.48, Volume = 0.2 },
         Dash = { SoundId = "90586397812382" },
         BlockStart = { SoundId = "" },
         BlockEnd = { SoundId = "" },
@@ -46,7 +62,7 @@ local Config = {
     },
     Hits = {
         Unarmed = { Light1 = "Hit1", Light2 = "Hit2", Light3 = "Hit3", Heavy = "HeavyImpact", DashLight = "DashHit" },
-        Sword = { Light1 = "Hit1", Light2 = "Hit2", Light3 = "Hit3", Heavy = "HeavyImpact", DashLight = "DashHit" },
+        Sword = { Light1 = "SteelHit", Light2 = "SteelHit", Light3 = "SteelHeavy", Heavy = "SteelHeavy", DashLight = "SteelHit" },
     },
     States = { Blocking = "BlockStart", Dodging = "Dash", Stunned = "Stun", Ragdolled = "Ragdoll", Dead = "Death" },
 }
@@ -56,6 +72,7 @@ function Config.GetSoundId(value)
         return "rbxassetid://" .. string.format("%.0f", value)
     end
     if type(value) ~= "string" then return nil end
+    if value:match("^rbxasset://sounds/[%w_%.]+$") then return value end
     local digits = value:match("^rbxassetid://(%d+)$") or value:match("^(%d+)$")
     if digits and digits:find("[1-9]") then return "rbxassetid://" .. digits end
     return nil

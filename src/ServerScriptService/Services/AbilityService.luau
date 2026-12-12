@@ -84,6 +84,15 @@ function Service:Start(character, definition, aim, commit, afterRelease)
         if casts[character] == s then State:SetDead(character) end
     end
     s.Death = humanoid.Died:Connect(cancelOnRemoval)
+    if definition.Weapon then
+        s.Equipment = character.ChildRemoved:Connect(function(item)
+            if item:IsA("Tool") and casts[character] == s and not s.Released
+                and Combat:GetWeapon(character) ~= definition.Weapon then
+                s.Error = "Weapon changed"
+                State:Transition(character, "Idle")
+            end
+        end)
+    end
     s.Removal = character.AncestryChanged:Connect(function()
         if not character:IsDescendantOf(workspace) then cancelOnRemoval() end
     end)
@@ -98,6 +107,7 @@ function Service:Use(character, abilityId, aim)
 end
 
 local function publish(character, ability)
+    character:SetAttribute("CastPhaseAt", ability and ability.StartedAt)
     character:SetAttribute("AbilityId", ability and ability.AbilityId)
     character:SetAttribute("AbilityCastId", ability and ability.CastId)
     character:SetAttribute("AbilityPhase", ability and ability.Phase)
@@ -115,9 +125,15 @@ function Service:Init()
             casts[character] = nil
             if not s then return end
             s.Death:Disconnect()
+            if s.Equipment then s.Equipment:Disconnect() end
             s.Removal:Disconnect()
+            if not s.Released and character.Parent then
+                character:SetAttribute("InterruptedAt", workspace:GetServerTimeNow())
+            end
             if not s.Released then reply(s.Player, character, "Interrupted", s.Error or "Cast interrupted", s.Id) end
+            -- Only a released ability incurs its full cooldown. A short lock prevents feint spam.
             local cooldown = s.Definition.Cooldown
+            if not s.Released and cooldown then cooldown = math.min(cooldown, 0.75) end
             if cooldown then
                 cooldowns[character] = cooldowns[character] or {}
                 cooldowns[character][s.Definition.Id] = os.clock() + cooldown
